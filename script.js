@@ -1,30 +1,26 @@
-// --- CONFIGURATION SUPABASE & LIENS PAYDUNYA ---
+// --- CONFIGURATION SUPABASE ---
 const SUPABASE_URL = "https://ufnyqemgcfpxbkitbnxq.supabase.co";
-const SUPABASE_ANON_KEY = "sb_publishable_BWB4tkR__rvsP4CIKMqkGw_a5r15LuC"; 
+const SUPABASE_ANON_KEY = "sb_publishable_BWB4tkR__rvsP4CIKMqkGw_a5r15LuC";
+
+const EVM_DEPOSIT_ADDRESS = "0x2b8cfe743e2e2c05aedbaaf1fae75d2f839ce057";
+const DEPOSIT_NETWORK_ADDRESSES = {
+  BEP20: EVM_DEPOSIT_ADDRESS,
+  ERC20: EVM_DEPOSIT_ADDRESS
+};
+
+// Délai minimum (30 min) pour bloquer une resoumission sur le même montant / intervalle
+const DUPLICATE_DEPOSIT_WINDOW_MS = 30 * 60 * 1000;
 
 let supabaseClient = null;
 if (typeof supabase !== 'undefined') {
   supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 }
 
-// Dictionnaire des 9 liens PayDunya extraits pour vos packs Glow Computing
-const payDunyaLinks = {
-    1: "https://ecommerce.paydunya.com/buy/glow-computing-1",
-    2: "https://ecommerce.paydunya.com/buy/glow-computing-2",
-    3: "https://ecommerce.paydunya.com/buy/glow-computing-3",
-    4: "https://ecommerce.paydunya.com/buy/glow-computing-4",
-    5: "https://ecommerce.paydunya.com/buy/glow-computing-5",
-    6: "https://ecommerce.paydunya.com/buy/glow-computing-6",
-    7: "https://ecommerce.paydunya.com/buy/glow-computing-7",
-    8: "https://ecommerce.paydunya.com/buy/glow-computing-8",
-    9: "https://ecommerce.paydunya.com/buy/glow-computing-9"
-};
-
 // --- DÉTECTION AUTOMATIQUE DU CODE D'INVITATION DEPUIS L'URL ---
 window.addEventListener('DOMContentLoaded', () => {
   const urlParams = new URLSearchParams(window.location.search);
   const inviteParam = urlParams.get('invite');
-  
+
   if (inviteParam) {
     const inviteInput = document.getElementById('regInviteCode');
     if (inviteInput) {
@@ -32,6 +28,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   }
   switchAuthTab('register');
+  updateDepositNetwork();
 });
 
 // --- ÉTAT DU COMPTE ---
@@ -40,11 +37,12 @@ let investedBalance = 0;
 let dailyGains = 0;
 let lockedWithdrawAddress = "";
 let hasTradedToday = false;
-let lastTradeDate = ""; 
+let lastTradeDate = "";
 let historyRecords = [];
 let hasCopiedAddress = false;
 let usedDepositAmounts = [];
 let teamMembers = [];
+let isSubmittingDeposit = false;
 
 const assetsSchedule = {
   1: "BTC/USDT",
@@ -53,6 +51,35 @@ const assetsSchedule = {
   4: "SOL/USDT",
   5: "XRP/USDT"
 };
+
+function getTodayDateString() {
+  return new Date().toISOString().split('T')[0];
+}
+
+function parseNumericAmount(val) {
+  const num = parseFloat(String(val ?? "0").replace(/[^0-9.-]/g, ''));
+  return isNaN(num) ? 0 : Math.abs(num);
+}
+
+function isDepositRecord(rec) {
+  const t = String(rec?.type || "").toLowerCase();
+  return t.includes("dépôt") || t.includes("depot") || t.includes("recharge");
+}
+
+function isWithdrawalRecord(rec) {
+  const t = String(rec?.type || "").toLowerCase();
+  return t.includes("retrait");
+}
+
+function isPendingStatus(status) {
+  const s = String(status || "").toLowerCase();
+  return s.includes("attente") || s.includes("traitement") || s.includes("pending");
+}
+
+function isApprovedStatus(status) {
+  const s = String(status || "").toLowerCase();
+  return s.includes("approuv") || s.includes("exécut") || s.includes("execut") || s.includes("approved");
+}
 
 // --- INSCRIPTION SÉCURISÉE AVEC SUPABASE ---
 async function handleRegister(e) {
@@ -93,7 +120,7 @@ async function handleRegister(e) {
   } else {
     if (supabaseClient) {
       try {
-        const { data, error } = await supabaseClient
+        const { data } = await supabaseClient
           .from('users')
           .select('invite_code')
           .eq('invite_code', inviteCodeInput);
@@ -152,12 +179,12 @@ async function handleRegister(e) {
   if (supabaseClient) {
     try {
       await supabaseClient.from('users').upsert([
-        { 
-          email: email, 
-          password: pass, 
-          balance: 0, 
+        {
+          email: email,
+          password: pass,
+          balance: 0,
           daily_gains: 0,
-          invite_code: inviteCode, 
+          invite_code: inviteCode,
           referred_by: inviteCodeInput,
           history_records: []
         }
@@ -206,7 +233,7 @@ async function handleLogin(e) {
 
   if (supabaseClient) {
     try {
-      const { data, error } = await supabaseClient
+      const { data } = await supabaseClient
         .from('users')
         .select('*')
         .eq('email', email)
@@ -231,7 +258,7 @@ async function handleLogin(e) {
           lockedWithdrawAddress: data.withdraw_address || "",
           hasTradedToday: false,
           lastTradeDate: "",
-          historyRecords: historyArr,
+          historyRecords: Array.isArray(historyArr) ? historyArr : [],
           usedDepositAmounts: [],
           inviteCode: data.invite_code || "CIAMA100",
           referredBy: data.referred_by || null,
@@ -248,7 +275,7 @@ async function handleLogin(e) {
     }
   }
 
-  let savedData = localStorage.getItem('ciama_user_' + email);
+  const savedData = localStorage.getItem('ciama_user_' + email);
   if (savedData) {
     const data = JSON.parse(savedData);
     if (data.password && data.password !== pass) {
@@ -270,10 +297,9 @@ function updateTotalWithdrawalsDisplay() {
 
   if (Array.isArray(historyRecords)) {
     historyRecords.forEach((item) => {
-      const typeText = (item.type || "").toLowerCase();
-      if (typeText.includes("retrait")) {
-        const numericValue = parseFloat(String(item.amount || "0").replace(/[^0-9.]/g, ""));
-        if (!isNaN(numericValue) && numericValue > 0) {
+      if (isWithdrawalRecord(item)) {
+        const numericValue = parseNumericAmount(item.amount);
+        if (numericValue > 0) {
           totalWithdrawn += numericValue;
         }
       }
@@ -291,21 +317,21 @@ function loadUserDataFromMemory(data) {
   dailyGains = Number(data.dailyGains) || 0;
   lockedWithdrawAddress = data.lockedWithdrawAddress || "";
   lastTradeDate = data.lastTradeDate || "";
-  
-  const todayStr = new Date().toISOString().split('T')[0];
+
+  const todayStr = getTodayDateString();
   if (lastTradeDate !== todayStr) {
     hasTradedToday = false;
   } else {
-    hasTradedToday = data.hasTradedToday || false;
+    hasTradedToday = Boolean(data.hasTradedToday);
   }
 
-  historyRecords = data.historyRecords || [];
-  usedDepositAmounts = data.usedDepositAmounts || [];
-  teamMembers = data.teamMembers || [];
+  historyRecords = Array.isArray(data.historyRecords) ? data.historyRecords : [];
+  usedDepositAmounts = Array.isArray(data.usedDepositAmounts) ? data.usedDepositAmounts : [];
+  teamMembers = Array.isArray(data.teamMembers) ? data.teamMembers : [];
   updateTotalWithdrawalsDisplay();
 }
 
-// --- SAUVEGARDE SYNC DANS SUPABASE (AVEC AWAIT GARANTI) ---
+// --- SAUVEGARDE SYNC DANS SUPABASE ---
 async function saveUserData() {
   if (!currentUser || !currentUser.email) return;
   const data = {
@@ -322,7 +348,7 @@ async function saveUserData() {
     referredBy: currentUser.referredBy || null,
     teamMembers
   };
-  
+
   localStorage.setItem('ciama_user_' + currentUser.email, JSON.stringify(data));
 
   if (supabaseClient) {
@@ -371,7 +397,7 @@ function logout() {
 async function initDashboard() {
   document.getElementById('authSection').classList.add('hidden');
   document.getElementById('appDashboard').classList.remove('hidden');
-  
+
   const displayEmail = (currentUser && currentUser.email) ? currentUser.email : "Utilisateur";
   document.getElementById('userEmailDisplay').innerText = displayEmail;
   document.getElementById('profileEmail').innerText = displayEmail;
@@ -414,42 +440,62 @@ async function initDashboard() {
   }
 
   const withdrawInput = document.getElementById('withdrawAddress');
-  if (lockedWithdrawAddress) {
-    withdrawInput.value = lockedWithdrawAddress;
-    withdrawInput.disabled = true;
-    withdrawInput.style.opacity = "0.6";
-  } else {
-    withdrawInput.value = "";
-    withdrawInput.disabled = false;
-    withdrawInput.style.opacity = "1";
+  if (withdrawInput) {
+    if (lockedWithdrawAddress) {
+      withdrawInput.value = lockedWithdrawAddress;
+      withdrawInput.disabled = true;
+      withdrawInput.style.opacity = "0.6";
+    } else {
+      withdrawInput.value = "";
+      withdrawInput.disabled = false;
+      withdrawInput.style.opacity = "1";
+    }
   }
 
   await updateBalances();
   setupScheduleHighlight();
   await renderHistory();
   renderTeam();
+  refreshDepositLockState();
   switchNavTab('maison');
 }
 
 // --- VÉRIFICATION & APPROBATION AUTOMATIQUE DES DÉPÔTS EN ATTENTE ---
 async function checkAndApprovePendingDeposits() {
-  if (!historyRecords || historyRecords.length === 0) return;
+  if (!Array.isArray(historyRecords) || historyRecords.length === 0) return;
   const now = Date.now();
   let updated = false;
 
-  for (let rec of historyRecords) {
-    if (rec.type.includes("Dépôt") && rec.status === "En attente (1 min)") {
-      if (!rec.id || (now - rec.id >= 60000)) {
-        rec.status = "Approuvé";
-        rec.statusClass = "text-green";
-        updated = true;
+  for (const rec of historyRecords) {
+    const isPendingDeposit = isDepositRecord(rec) && isPendingStatus(rec.status);
+    const isReadyAfter1Min = !rec.id || (now - Number(rec.id) >= 60000);
 
-        let amount = parseFloat(rec.amount.replace(/[^0-9.]/g, '')) || 0;
-        let sponsorCode = currentUser ? currentUser.referredBy : null;
-        if (sponsorCode && currentUser) {
-          await distributeReferralCommissions(amount, currentUser.email, sponsorCode);
+    if (isPendingDeposit && isReadyAfter1Min && !rec.credited) {
+      const amount = parseNumericAmount(rec.amount);
+      investedBalance = Number((investedBalance + amount + 1.00).toFixed(2));
+      rec.status = "Approuvé";
+      rec.statusClass = "text-green";
+      rec.credited = true;
+      updated = true;
+
+      const depositRef = rec.depositId || String(rec.id || Date.now());
+      const sponsorCode = currentUser ? currentUser.referredBy : null;
+      if (sponsorCode && currentUser && amount > 0) {
+        await distributeReferralCommissions(amount, currentUser.email, sponsorCode, depositRef);
+      }
+    } else if (isApprovedStatus(rec.status) && !rec.credited && !isWithdrawalRecord(rec)) {
+      const amount = parseNumericAmount(rec.amount);
+      if (amount > 0) {
+        if (String(rec.type || "").toLowerCase().includes("bonus parrainage")) {
+          dailyGains = Number((dailyGains + amount).toFixed(2));
+        } else if (isDepositRecord(rec)) {
+          investedBalance = Number((investedBalance + amount).toFixed(2));
         }
       }
+      rec.status = "Approuvé";
+      rec.statusClass = "text-green";
+      rec.credited = true;
+      updated = true;
     }
   }
 
@@ -460,10 +506,16 @@ async function checkAndApprovePendingDeposits() {
 }
 
 async function updateBalances() {
-  const totalAssets = investedBalance + dailyGains;
-  document.getElementById('totalAssetsBalance').innerText = `$${totalAssets.toFixed(2)}`;
-  document.getElementById('investedBalance').innerText = `$${investedBalance.toFixed(2)}`;
-  document.getElementById('dailyGainsBalance').innerText = `+$${dailyGains.toFixed(2)}`;
+  const totalAssets = Number((investedBalance + dailyGains).toFixed(2));
+  if (document.getElementById('totalAssetsBalance')) {
+    document.getElementById('totalAssetsBalance').innerText = `$${totalAssets.toFixed(2)}`;
+  }
+  if (document.getElementById('investedBalance')) {
+    document.getElementById('investedBalance').innerText = `$${investedBalance.toFixed(2)}`;
+  }
+  if (document.getElementById('dailyGainsBalance')) {
+    document.getElementById('dailyGainsBalance').innerText = `+$${dailyGains.toFixed(2)}`;
+  }
   updateTotalWithdrawalsDisplay();
   await saveUserData();
 }
@@ -510,7 +562,7 @@ async function renderTeam() {
   }
 
   tbody.innerHTML = "";
-  
+
   const l1List = teamList.filter(m => m.level === "Niveau 1");
   const l2l3List = teamList.filter(m => m.level === "Niveau 2" || m.level === "Niveau 3");
 
@@ -553,7 +605,7 @@ function switchNavTab(tabName) {
   } else if (tabName === 'team') {
     document.getElementById('viewTeam').classList.remove('hidden');
     document.getElementById('navTeam').classList.add('active');
-    renderTeam(); 
+    renderTeam();
   } else if (tabName === 'profile') {
     document.getElementById('viewProfile').classList.remove('hidden');
     document.getElementById('navProfile').classList.add('active');
@@ -567,6 +619,9 @@ function openModal(modalId) {
     targetModal.classList.remove('hidden');
     if (modalId === 'activityModal') {
       renderHistory();
+    } else if (modalId === 'depositModal') {
+      updateDepositNetwork();
+      refreshDepositLockState();
     }
   }
 }
@@ -586,29 +641,98 @@ function closeAllModals() {
   });
 }
 
-function markAddressCopied() {
-  const depositAddr = document.getElementById('depositAddr').value;
-  navigator.clipboard.writeText(depositAddr);
-  hasCopiedAddress = true;
-  alert("Adresse BEP20 copiée ! Vous pouvez maintenant saisir le montant.");
-}
+function updateDepositNetwork() {
+  const networkEl = document.getElementById('depositNetwork');
+  const addrInput = document.getElementById('depositAddr');
+  const labelEl = document.getElementById('depositAddrLabel');
+  const network = networkEl ? networkEl.value : 'BEP20';
+  const addr = DEPOSIT_NETWORK_ADDRESSES[network] || EVM_DEPOSIT_ADDRESS;
 
-// --- REDIRECTION DIRECTE VERS LES LIENS PAYDUNYA (PACKS 1 À 9) ---
-function redirectToPayDunyaPack(packNumber) {
-  const targetUrl = payDunyaLinks[packNumber];
-  if (targetUrl) {
-    window.location.href = targetUrl;
-  } else {
-    alert("Lien du pack introuvable.");
+  if (addrInput) addrInput.value = addr;
+  if (labelEl) {
+    labelEl.innerHTML = `Adresse USDT (${network}) - <b>Étape 1 : Copier l'adresse</b>`;
   }
 }
 
-// --- DISTRIBUTION MULTI-NIVEAUX DES COMMISSIONS (5%, 2%, 1%) ---
-async function distributeReferralCommissions(depositAmount, userEmail, sponsorCode) {
-  if (!sponsorCode || !supabaseClient) return;
+function markAddressCopied() {
+  const depositAddr = document.getElementById('depositAddr');
+  const networkEl = document.getElementById('depositNetwork');
+  const network = networkEl ? networkEl.value : 'BEP20';
+
+  if (depositAddr && depositAddr.value) {
+    navigator.clipboard.writeText(depositAddr.value).catch(() => {});
+  }
+  hasCopiedAddress = true;
+  alert(`Adresse ${network} copiée ! Vous pouvez maintenant saisir le montant.`);
+}
+
+function hasPendingDepositInHistory() {
+  return Array.isArray(historyRecords) && historyRecords.some(rec => isDepositRecord(rec) && isPendingStatus(rec.status));
+}
+
+function refreshDepositLockState() {
+  const fileInput = document.getElementById('depositProof');
+  const amountInput = document.getElementById('depositAmount');
+  const submitBtn = document.getElementById('submitDepositBtn');
+  const warningBox = document.getElementById('depositPendingWarning');
+
+  const lockedByPending = hasPendingDepositInHistory();
+  const shouldLock = lockedByPending || isSubmittingDeposit;
+
+  if (warningBox) {
+    if (shouldLock) {
+      warningBox.classList.remove('hidden');
+    } else {
+      warningBox.classList.add('hidden');
+    }
+  }
+
+  if (fileInput) fileInput.disabled = shouldLock;
+  if (amountInput) amountInput.disabled = shouldLock;
+  if (submitBtn) {
+    submitBtn.disabled = shouldLock;
+    submitBtn.textContent = shouldLock
+      ? "Votre recharge est en cours de traitement..."
+      : "Valider le dépôt USDT (1 min)";
+    submitBtn.style.opacity = shouldLock ? "0.65" : "1";
+    submitBtn.style.cursor = shouldLock ? "not-allowed" : "pointer";
+  }
+}
+
+// --- VÉRIFICATION ANTI-DOUBLON BONUS PARRAINAGE (MÊME RECHARGE / MÊME JOUR) ---
+function hasDuplicateReferralBonus(historyArr, userEmail, levelTag, depositRef, dateStr) {
+  if (!Array.isArray(historyArr)) return false;
+  const emailLower = String(userEmail || "").trim().toLowerCase();
+  const levelLower = String(levelTag || "").trim().toLowerCase();
+
+  return historyArr.some((item) => {
+    if (!item) return false;
+    if (depositRef && item.depositRef && String(item.depositRef) === String(depositRef)) {
+      const t = String(item.type || "").toLowerCase();
+      if (t.includes("bonus parrainage") && t.includes(emailLower) && (!levelLower || t.includes(levelLower))) {
+        return true;
+      }
+    }
+
+    const t = String(item.type || "").toLowerCase();
+    const itemDate = item.date || (item.id ? new Date(Number(item.id)).toISOString().split('T')[0] : "");
+    return (
+      t.includes("bonus parrainage") &&
+      t.includes(emailLower) &&
+      (!levelLower || t.includes(levelLower)) &&
+      itemDate === dateStr
+    );
+  });
+}
+
+// --- DISTRIBUTION MULTI-NIVEAUX DES COMMISSIONS (5%, 2%, 1%) SANS DOUBLON ---
+async function distributeReferralCommissions(depositAmount, userEmail, sponsorCode, depositRef = "") {
+  if (!sponsorCode || !supabaseClient || !depositAmount || depositAmount <= 0) return;
+
+  const todayStr = getTodayDateString();
+  const effectiveRef = depositRef || `${userEmail}_${todayStr}_${Math.round(depositAmount * 100)}`;
 
   try {
-    const commissionL1 = depositAmount * 0.05;
     const { data: level1Sponsor } = await supabaseClient
       .from('users')
       .select('email, daily_gains, history_records, referred_by')
@@ -616,30 +740,37 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
       .maybeSingle();
 
     if (level1Sponsor) {
-      const currentGainsL1 = Number(level1Sponsor.daily_gains) || 0;
       let historyL1 = level1Sponsor.history_records || [];
       if (typeof historyL1 === 'string') {
         try { historyL1 = JSON.parse(historyL1); } catch (e) { historyL1 = []; }
       }
+      if (!Array.isArray(historyL1)) historyL1 = [];
 
-      historyL1.unshift({
-        id: Date.now(),
-        type: `Bonus Parrainage 5% (${userEmail})`,
-        amount: `+$${commissionL1.toFixed(2)}`,
-        status: "Approuvé",
-        statusClass: "text-green"
-      });
+      if (!hasDuplicateReferralBonus(historyL1, userEmail, "5%", effectiveRef, todayStr)) {
+        const commissionL1 = Number((depositAmount * 0.05).toFixed(2));
+        const currentGainsL1 = Number(level1Sponsor.daily_gains) || 0;
 
-      await supabaseClient
-        .from('users')
-        .update({
-          daily_gains: currentGainsL1 + commissionL1,
-          history_records: historyL1
-        })
-        .eq('invite_code', sponsorCode);
+        historyL1.unshift({
+          id: Date.now(),
+          date: todayStr,
+          depositRef: effectiveRef,
+          type: `Bonus Parrainage 5% (${userEmail})`,
+          amount: `+$${commissionL1.toFixed(2)}`,
+          status: "Approuvé",
+          statusClass: "text-green",
+          credited: true
+        });
+
+        await supabaseClient
+          .from('users')
+          .update({
+            daily_gains: Number((currentGainsL1 + commissionL1).toFixed(2)),
+            history_records: historyL1
+          })
+          .eq('invite_code', sponsorCode);
+      }
 
       if (level1Sponsor.referred_by) {
-        const commissionL2 = depositAmount * 0.02;
         const { data: level2Sponsor } = await supabaseClient
           .from('users')
           .select('email, daily_gains, history_records, referred_by')
@@ -647,30 +778,37 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
           .maybeSingle();
 
         if (level2Sponsor) {
-          const currentGainsL2 = Number(level2Sponsor.daily_gains) || 0;
           let historyL2 = level2Sponsor.history_records || [];
           if (typeof historyL2 === 'string') {
             try { historyL2 = JSON.parse(historyL2); } catch (e) { historyL2 = []; }
           }
+          if (!Array.isArray(historyL2)) historyL2 = [];
 
-          historyL2.unshift({
-            id: Date.now() + 1,
-            type: `Bonus Parrainage 2% (${userEmail})`,
-            amount: `+$${commissionL2.toFixed(2)}`,
-            status: "Approuvé",
-            statusClass: "text-green"
-          });
+          if (!hasDuplicateReferralBonus(historyL2, userEmail, "2%", effectiveRef, todayStr)) {
+            const commissionL2 = Number((depositAmount * 0.02).toFixed(2));
+            const currentGainsL2 = Number(level2Sponsor.daily_gains) || 0;
 
-          await supabaseClient
-            .from('users')
-            .update({
-              daily_gains: currentGainsL2 + commissionL2,
-              history_records: historyL2
-            })
-            .eq('invite_code', level1Sponsor.referred_by);
+            historyL2.unshift({
+              id: Date.now() + 1,
+              date: todayStr,
+              depositRef: effectiveRef,
+              type: `Bonus Parrainage 2% (${userEmail})`,
+              amount: `+$${commissionL2.toFixed(2)}`,
+              status: "Approuvé",
+              statusClass: "text-green",
+              credited: true
+            });
+
+            await supabaseClient
+              .from('users')
+              .update({
+                daily_gains: Number((currentGainsL2 + commissionL2).toFixed(2)),
+                history_records: historyL2
+              })
+              .eq('invite_code', level1Sponsor.referred_by);
+          }
 
           if (level2Sponsor.referred_by) {
-            const commissionL3 = depositAmount * 0.01;
             const { data: level3Sponsor } = await supabaseClient
               .from('users')
               .select('email, daily_gains, history_records')
@@ -678,27 +816,35 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
               .maybeSingle();
 
             if (level3Sponsor) {
-              const currentGainsL3 = Number(level3Sponsor.daily_gains) || 0;
               let historyL3 = level3Sponsor.history_records || [];
               if (typeof historyL3 === 'string') {
                 try { historyL3 = JSON.parse(historyL3); } catch (e) { historyL3 = []; }
               }
+              if (!Array.isArray(historyL3)) historyL3 = [];
 
-              historyL3.unshift({
-                id: Date.now() + 2,
-                type: `Bonus Parrainage 1% (${userEmail})`,
-                amount: `+$${commissionL3.toFixed(2)}`,
-                status: "Approuvé",
-                statusClass: "text-green"
-              });
+              if (!hasDuplicateReferralBonus(historyL3, userEmail, "1%", effectiveRef, todayStr)) {
+                const commissionL3 = Number((depositAmount * 0.01).toFixed(2));
+                const currentGainsL3 = Number(level3Sponsor.daily_gains) || 0;
 
-              await supabaseClient
-                .from('users')
-                .update({
-                  daily_gains: currentGainsL3 + commissionL3,
-                  history_records: historyL3
-                })
-                .eq('invite_code', level2Sponsor.referred_by);
+                historyL3.unshift({
+                  id: Date.now() + 2,
+                  date: todayStr,
+                  depositRef: effectiveRef,
+                  type: `Bonus Parrainage 1% (${userEmail})`,
+                  amount: `+$${commissionL3.toFixed(2)}`,
+                  status: "Approuvé",
+                  statusClass: "text-green",
+                  credited: true
+                });
+
+                await supabaseClient
+                  .from('users')
+                  .update({
+                    daily_gains: Number((currentGainsL3 + commissionL3).toFixed(2)),
+                    history_records: historyL3
+                  })
+                  .eq('invite_code', level2Sponsor.referred_by);
+              }
             }
           }
         }
@@ -709,135 +855,164 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
   }
 }
 
-// --- SOUMISSION DE DÉPÔT AVEC SYNCHRONISATION CLOUD IMMÉDIATE ---
+// --- SOUMISSION DE DÉPÔT SÉCURISÉE (ANTI-DOUBLON & TRAITEMENT EN COURS) ---
 async function submitDeposit() {
-  const amount = parseFloat(document.getElementById('depositAmount').value);
-  const proofFile = document.getElementById('depositProof').files[0];
+  if (isSubmittingDeposit || hasPendingDepositInHistory()) {
+    refreshDepositLockState();
+    alert("Votre recharge est en cours de traitement. Veuillez patienter avant de soumettre une nouvelle demande.");
+    return;
+  }
+
+  const amountInput = document.getElementById('depositAmount');
+  const proofInput = document.getElementById('depositProof');
+  const networkSelect = document.getElementById('depositNetwork');
+
+  const amount = parseFloat(amountInput ? amountInput.value : "0");
+  const proofFile = proofInput && proofInput.files ? proofInput.files[0] : null;
+  const network = networkSelect ? networkSelect.value : "BEP20";
 
   if (!hasCopiedAddress) {
-    alert("Veuillez d'abord cliquer sur le bouton 'Copier' de l'adresse BEP20 !");
+    alert(`Veuillez d'abord cliquer sur le bouton 'Copier' de l'adresse ${network} !`);
     return;
   }
   if (!amount || amount < 10) {
     alert("Le montant minimum de dépôt est de 10$.");
     return;
   }
-  if (usedDepositAmounts.includes(amount)) {
-    alert("Ce montant exact a déjà été utilisé. Veuillez modifier légèrement le montant du dépôt.");
+
+  const now = Date.now();
+  const recentSameAmountDeposit = Array.isArray(historyRecords) && historyRecords.some((rec) => {
+    if (!isDepositRecord(rec)) return false;
+    const recAmount = parseNumericAmount(rec.amount);
+    const sameAmount = Math.abs(recAmount - amount) < 0.01;
+    const recent = rec.id && (now - Number(rec.id)) < DUPLICATE_DEPOSIT_WINDOW_MS;
+    return isPendingStatus(rec.status) || (sameAmount && recent);
+  });
+
+  if (recentSameAmountDeposit) {
+    refreshDepositLockState();
+    alert("Votre recharge est en cours de traitement. Vous ne pouvez pas soumettre plusieurs fois le même montant dans cet intervalle.");
     return;
   }
+
+  if (usedDepositAmounts.includes(amount)) {
+    alert("Ce montant exact a déjà été utilisé. Veuillez saisir un montant différent.");
+    return;
+  }
+
   if (!proofFile) {
     alert("Veuillez joindre la capture d'écran de la preuve de paiement !");
     return;
   }
 
-  usedDepositAmounts.push(amount);
-  closeModal('depositModal');
+  isSubmittingDeposit = true;
+  refreshDepositLockState();
 
-  const record = { 
-    id: Date.now(), 
-    type: "Dépôt USDT (BEP20)", 
-    amount: `+$${amount.toFixed(2)}`, 
-    status: "En attente (1 min)", 
-    statusClass: "text-gold" 
-  };
-  
-  historyRecords.unshift(record);
-  await saveUserData(); 
-  await renderHistory();
+  try {
+    usedDepositAmounts.push(amount);
+    const todayStr = getTodayDateString();
+    const depositRef = `${currentUser ? currentUser.email : "user"}_${now}_${amount}`;
 
-  alert("Demande de dépôt enregistrée. Votre compte sera crédité automatiquement dans 1 minute !");
+    const record = {
+      id: now,
+      date: todayStr,
+      depositRef: depositRef,
+      type: `Dépôt USDT (${network})`,
+      amount: `+$${amount.toFixed(2)}`,
+      status: "En attente (1 min)",
+      statusClass: "text-gold",
+      credited: false
+    };
 
-  setTimeout(async () => {
-    investedBalance += amount + 1.00;
-    record.status = "Approuvé";
-    record.statusClass = "text-green";
-    
+    historyRecords.unshift(record);
     await saveUserData();
-    await updateBalances();
-    setupScheduleHighlight(); 
     await renderHistory();
 
-    let sponsorCode = currentUser ? currentUser.referredBy : null;
-    if (!sponsorCode && supabaseClient && currentUser) {
-      const { data: userData } = await supabaseClient
-        .from('users')
-        .select('referred_by')
-        .eq('email', currentUser.email)
-        .maybeSingle();
-      if (userData && userData.referred_by) {
-        sponsorCode = userData.referred_by;
+    if (amountInput) amountInput.value = "";
+    if (proofInput) proofInput.value = "";
+    closeModal('depositModal');
+
+    alert("Votre recharge est en cours de traitement. Votre compte sera crédité automatiquement dans 1 minute.");
+
+    setTimeout(async () => {
+      try {
+        if (!record.credited) {
+          investedBalance = Number((investedBalance + amount + 1.00).toFixed(2));
+          record.status = "Approuvé";
+          record.statusClass = "text-green";
+          record.credited = true;
+
+          await saveUserData();
+          await updateBalances();
+          setupScheduleHighlight();
+          await renderHistory();
+          refreshDepositLockState();
+
+          let sponsorCode = currentUser ? currentUser.referredBy : null;
+          if (!sponsorCode && supabaseClient && currentUser) {
+            const { data: userData } = await supabaseClient
+              .from('users')
+              .select('referred_by')
+              .eq('email', currentUser.email)
+              .maybeSingle();
+            if (userData && userData.referred_by) {
+              sponsorCode = userData.referred_by;
+            }
+          }
+
+          if (sponsorCode && currentUser) {
+            await distributeReferralCommissions(amount, currentUser.email, sponsorCode, depositRef);
+          }
+        }
+      } catch (err) {
+        console.log("Erreur finalisation dépôt :", err);
       }
-    }
-
-    if (sponsorCode && currentUser) {
-      await distributeReferralCommissions(amount, currentUser.email, sponsorCode);
-    }
-  }, 60000); 
-}
-
-// --- BASCULEMENT DU MODE DE RETRAIT (USDT / MOBILE MONEY) ---
-function toggleWithdrawMethod() {
-  const method = document.getElementById('withdrawMethod').value;
-  const usdtGroup = document.getElementById('usdtWithdrawGroup');
-  const momoGroup = document.getElementById('momoWithdrawGroup');
-
-  if (method === 'momo') {
-    usdtGroup.classList.add('hidden');
-    momoGroup.classList.remove('hidden');
-  } else {
-    usdtGroup.classList.remove('hidden');
-    momoGroup.classList.add('hidden');
+    }, 60000);
+  } finally {
+    isSubmittingDeposit = false;
+    refreshDepositLockState();
   }
 }
 
-// --- SOUMISSION DE RETRAIT (USDT OU MOBILE MONEY) ---
+// --- SOUMISSION DE RETRAIT (USDT UNIQUEMENT) ---
 async function submitWithdrawal() {
-  const method = document.getElementById('withdrawMethod').value;
   const amountInput = document.getElementById('withdrawAmount');
-  const amount = parseFloat(amountInput.value);
+  const addressInput = document.getElementById('withdrawAddress');
+  const amount = parseFloat(amountInput ? amountInput.value : "0");
 
-  let destinationInfo = "";
-  let typeLabel = "";
-
-  if (method === 'momo') {
-    const momoPhone = document.getElementById('withdrawMomoPhone').value.trim();
-    if (!momoPhone) {
-      alert("Veuillez renseigner votre numéro Mobile Money avec l'indicatif !");
-      return;
-    }
-    destinationInfo = `Mobile Money: ${momoPhone}`;
-    typeLabel = "Retrait Mobile Money";
-  } else {
-    const addressInput = document.getElementById('withdrawAddress');
-    if (!addressInput.value && !lockedWithdrawAddress) {
-      alert("Veuillez renseigner votre adresse USDT !");
-      return;
-    }
-    if (!lockedWithdrawAddress) {
-      lockedWithdrawAddress = addressInput.value;
-      addressInput.disabled = true;
-    }
-    destinationInfo = `USDT: ${lockedWithdrawAddress}`;
-    typeLabel = "Retrait USDT";
+  if (!addressInput.value && !lockedWithdrawAddress) {
+    alert("Veuillez renseigner votre adresse USDT !");
+    return;
   }
+
+  if (!lockedWithdrawAddress) {
+    lockedWithdrawAddress = addressInput.value.trim();
+    addressInput.disabled = true;
+    addressInput.style.opacity = "0.6";
+  }
+
+  const destinationInfo = `USDT: ${lockedWithdrawAddress}`;
+  const typeLabel = "Retrait USDT";
 
   if (!amount || amount <= 0 || amount > dailyGains) {
     alert("Solde insuffisant dans vos gains journaliers ! (Le capital investi est gelé).");
     return;
   }
 
-  dailyGains -= amount;
+  dailyGains = Number((dailyGains - amount).toFixed(2));
+  if (amountInput) amountInput.value = "";
   closeModal('withdrawModal');
 
-  const record = { 
-    id: Date.now(), 
-    type: `${typeLabel} (${destinationInfo})`, 
-    amount: `-$${amount.toFixed(2)}`, 
-    status: "En attente (24h-72h)", 
-    statusClass: "text-gold" 
+  const record = {
+    id: Date.now(),
+    date: getTodayDateString(),
+    type: `${typeLabel} (${destinationInfo})`,
+    amount: `-$${amount.toFixed(2)}`,
+    status: "En attente (24h-72h)",
+    statusClass: "text-gold",
+    credited: true
   };
-  
+
   historyRecords.unshift(record);
   await saveUserData();
   await renderHistory();
@@ -851,7 +1026,7 @@ async function executeDailySignal() {
   const now = new Date();
   const currentDay = now.getDay();
   const currentHour = now.getHours();
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = getTodayDateString();
 
   if (currentDay === 0 || currentDay === 6) {
     alert("Le marché est fermé pendant le week-end !");
@@ -873,8 +1048,8 @@ async function executeDailySignal() {
     return;
   }
 
-  const alreadyExecutedToday = historyRecords.some(rec => 
-    rec.type.includes("Signal Minier") && rec.date === todayStr
+  const alreadyExecutedToday = historyRecords.some(rec =>
+    String(rec.type || "").includes("Signal Minier") && rec.date === todayStr
   );
 
   if (alreadyExecutedToday || (lastTradeDate === todayStr && hasTradedToday)) {
@@ -882,25 +1057,26 @@ async function executeDailySignal() {
     return;
   }
 
-  let profitPercentage = 0.015; 
+  let profitPercentage = 0.015;
   if (investedBalance >= 50 && investedBalance <= 299) {
-    profitPercentage = 0.02;  
+    profitPercentage = 0.02;
   } else if (investedBalance >= 300) {
-    profitPercentage = 0.03;  
+    profitPercentage = 0.03;
   }
 
-  const tradeGain = investedBalance * profitPercentage;
-  dailyGains += tradeGain;
+  const tradeGain = Number((investedBalance * profitPercentage).toFixed(2));
+  dailyGains = Number((dailyGains + tradeGain).toFixed(2));
   hasTradedToday = true;
   lastTradeDate = todayStr;
 
   const record = {
     id: Date.now(),
+    date: todayStr,
     type: `Signal Minier (${(profitPercentage * 100).toFixed(1)}%)`,
     amount: `+$${tradeGain.toFixed(2)}`,
     status: "Exécuté",
     statusClass: "text-green",
-    date: todayStr
+    credited: true
   };
 
   historyRecords.unshift(record);
@@ -917,7 +1093,7 @@ function setupScheduleHighlight() {
   const now = new Date();
   const currentDay = now.getDay();
   const currentHour = now.getHours();
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = getTodayDateString();
 
   if (lastTradeDate !== todayStr) {
     hasTradedToday = false;
@@ -925,36 +1101,25 @@ function setupScheduleHighlight() {
 
   const isWeekend = (currentDay === 0 || currentDay === 6);
   const activeAsset = isWeekend ? "Fermé (Week-end)" : (assetsSchedule[currentDay] || "Fermé");
-  
+
   const todayAssetEl = document.getElementById('todayAsset');
   if (todayAssetEl) {
     todayAssetEl.innerText = activeAsset;
   }
 
-  let profitPercentage = 0.015;
-  if (investedBalance >= 50 && investedBalance <= 299) {
-    profitPercentage = 0.02;
-  } else if (investedBalance >= 300) {
-    profitPercentage = 0.03;
-  }
-
   const yieldRateEl = document.getElementById('miningYieldRate');
   if (yieldRateEl) {
-    yieldRateEl.innerText = `${(profitPercentage * 100).toFixed(1)}%`;
+    if (investedBalance >= 300) {
+      yieldRateEl.innerText = "3.0%";
+    } else if (investedBalance >= 50) {
+      yieldRateEl.innerText = "2.0%";
+    } else {
+      yieldRateEl.innerText = "1.5%";
+    }
   }
 
   const tradeBtn = document.getElementById('executeTradeBtn');
-  
   if (tradeBtn) {
-    if (isWeekend) {
-      tradeBtn.innerText = "MARCHÉ FERMÉ (WEEK-END)";
-      tradeBtn.style.backgroundColor = "#ef4444";
-      tradeBtn.style.color = "#ffffff";
-      tradeBtn.style.cursor = "not-allowed";
-      tradeBtn.disabled = true;
-      return;
-    }
-
     if (hasTradedToday) {
       tradeBtn.innerText = "POSITION DÉJÀ EXÉCUTÉE AUJOURD'HUI";
       tradeBtn.style.backgroundColor = "#475569";
@@ -1014,6 +1179,7 @@ async function renderHistory() {
   }
 
   updateTotalWithdrawalsDisplay();
+  refreshDepositLockState();
 
   const targets = [homeTbody, modalTbody].filter(Boolean);
 
@@ -1026,8 +1192,8 @@ async function renderHistory() {
     }
 
     historyRecords.forEach(rec => {
-      let isExecutedOrApproved = rec.status === 'Exécuté' || rec.status === 'Approuvé' || rec.statusClass === 'text-green';
-      let statusColor = isExecutedOrApproved ? '#22c55e' : '#eab308';
+      const isExecutedOrApproved = isApprovedStatus(rec.status) || rec.statusClass === 'text-green';
+      const statusColor = isExecutedOrApproved ? '#22c55e' : '#eab308';
 
       const tr = document.createElement('tr');
       tr.innerHTML = `
@@ -1043,7 +1209,7 @@ async function renderHistory() {
 function copyInviteCodeOnly() {
   const input = document.getElementById('inviteCodeOnlyDisplay');
   if (input && input.value) {
-    navigator.clipboard.writeText(input.value);
+    navigator.clipboard.writeText(input.value).catch(() => {});
     alert("Code d'invitation copié : " + input.value);
   }
 }
@@ -1051,7 +1217,7 @@ function copyInviteCodeOnly() {
 function copyInviteCode() {
   const input = document.getElementById('inviteCodeDisplay');
   if (input && input.value) {
-    navigator.clipboard.writeText(input.value);
+    navigator.clipboard.writeText(input.value).catch(() => {});
     alert("Lien d'invitation copié !");
   }
-              }
+}
