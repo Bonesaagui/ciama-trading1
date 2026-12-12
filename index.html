@@ -3,7 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0d1224">
   <title>CIAMA TRADING</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -62,7 +66,7 @@
 
   <!-- TABLEAU DE BORD -->
   <div id="appDashboard" class="dashboard-container hidden">
-    
+
     <!-- En-tête -->
     <header class="navbar">
       <div class="nav-brand">
@@ -84,7 +88,6 @@
 
           <!-- PREMIÈRE LIGNE CÔTE À CÔTE (2 COLONNES) -->
           <div style="margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-            <!-- Colonne gauche : Portefeuille d'investissement -->
             <div style="background: rgba(15, 23, 42, 0.55); padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.15);">
               <div style="font-size: 12px; color: #94a3b8;">Portefeuille d'investissement</div>
               <div style="margin-top: 4px; font-size: 15px; font-weight: 700; color: #f8fafc;">
@@ -92,7 +95,6 @@
               </div>
             </div>
 
-            <!-- Colonne droite : Cumul des retraits -->
             <div style="background: rgba(15, 23, 42, 0.55); padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.15);">
               <div style="font-size: 12px; color: #94a3b8;">Total des retraits</div>
               <div id="totalWithdrawalsDisplay" style="margin-top: 4px; font-size: 15px; font-weight: 700; color: #34d399;">$0.00</div>
@@ -159,7 +161,7 @@
         <!-- SECTION MARCHÉ CRYPTO -->
         <div style="margin-top: 20px;">
           <h3 style="font-size: 16px; font-weight: bold; margin-bottom: 12px; color: #f8fafc;">Crypto</h3>
-          
+
           <div style="display: flex; justify-content: space-between; font-size: 12px; color: #94a3b8; padding: 0 10px 8px 10px;">
             <span>Name</span>
             <div style="display: flex; gap: 40px;">
@@ -169,7 +171,6 @@
           </div>
 
           <div style="display: flex; flex-direction: column; gap: 10px;">
-            <!-- BTC -->
             <div style="background: rgba(255, 255, 255, 0.05); padding: 12px 15px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center;">
               <div><b style="color: #ffffff; font-size: 14px;">BTC</b></div>
               <div style="display: flex; align-items: center; gap: 20px;">
@@ -178,7 +179,6 @@
               </div>
             </div>
 
-            <!-- ETH -->
             <div style="background: rgba(255, 255, 255, 0.05); padding: 12px 15px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center;">
               <div><b style="color: #ffffff; font-size: 14px;">ETH</b></div>
               <div style="display: flex; align-items: center; gap: 20px;">
@@ -187,7 +187,6 @@
               </div>
             </div>
 
-            <!-- SOL -->
             <div style="background: rgba(255, 255, 255, 0.05); padding: 12px 15px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center;">
               <div><b style="color: #ffffff; font-size: 14px;">SOL</b></div>
               <div style="display: flex; align-items: center; gap: 20px;">
@@ -196,7 +195,6 @@
               </div>
             </div>
 
-            <!-- BNB -->
             <div style="background: rgba(255, 255, 255, 0.05); padding: 12px 15px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center;">
               <div><b style="color: #ffffff; font-size: 14px;">BNB</b></div>
               <div style="display: flex; align-items: center; gap: 20px;">
@@ -205,7 +203,6 @@
               </div>
             </div>
 
-            <!-- XRP -->
             <div style="background: rgba(255, 255, 255, 0.05); padding: 12px 15px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center;">
               <div><b style="color: #ffffff; font-size: 14px;">XRP</b></div>
               <div style="display: flex; align-items: center; gap: 20px;">
@@ -223,7 +220,7 @@
         <div class="card">
           <h2><i class="fa-solid fa-crown text-gold"></i> Paliers VIP & Rendements</h2>
           <p class="text-small">Profitez de rendements quotidiens permanents sur votre capital investi :</p>
-          
+
           <div class="vip-tier-card">
             <div><b>VIP 1</b><br><span class="text-small">10$ à 49$</span></div>
             <div class="text-gold font-bold">1,5% / jour</div>
@@ -261,8 +258,7 @@
       <div id="viewTeam" class="app-view hidden">
         <div class="card">
           <h2><i class="fa-solid fa-users text-gold"></i> Mon Équipe & Parrainage</h2>
-          
-          <!-- Code d'invitation seul -->
+
           <div class="input-group" style="margin-top: 10px;">
             <label>Votre Code d'invitation</label>
             <div class="copy-box">
@@ -271,7 +267,6 @@
             </div>
           </div>
 
-          <!-- Lien complet d'invitation -->
           <div class="input-group" style="margin-top: 10px;">
             <label>Votre Lien d'Invitation (Complet)</label>
             <div class="copy-box">
@@ -332,7 +327,7 @@
         <div class="card" style="text-align: center; padding: 20px;">
           <i class="fa-solid fa-circle-user" style="font-size: 40px; color: #f59e0b; margin-bottom: 5px;"></i>
           <h3 id="profileEmail" style="font-size: 13px; margin-bottom: 15px;"></h3>
-          
+
           <div class="promo-banner" style="background: linear-gradient(135deg, #1e1b4b, #0f172a); border: 2px solid #f59e0b; border-radius: 14px; padding: 15px; margin-bottom: 15px; box-shadow: 0 0 15px rgba(245,158,11,0.3);">
             <div style="color: #f59e0b; font-weight: 900; font-size: 16px; letter-spacing: 1px; margin-bottom: 5px;">CIAMA TRADING VIP</div>
             <p style="font-size: 11px; color: #cbd5e1; margin-bottom: 10px;">L'Excellence du Signal & Copy Trading Crypto</p>
@@ -376,7 +371,7 @@
       </div>
     </div>
 
-    <!-- MODAL RECHARGER (USDT + MOBILE MONEY PAYDUNYA AVEC LES 9 PACKS) -->
+    <!-- MODAL RECHARGER (USDT BEP20 / ERC20 UNIQUEMENT) -->
     <div id="depositModal" class="modal-overlay hidden">
       <div class="modal-card card" style="max-height: 90vh; overflow-y: auto;">
         <div class="flex-between">
@@ -384,52 +379,48 @@
           <button onclick="closeModal('depositModal')" class="btn-close"><i class="fa-solid fa-xmark"></i></button>
         </div>
 
-         <!-- Option 1 : USDT BEP20 -->
-        <div style="margin-top: 15px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 15px;">
-          <h3 style="font-size: 14px; color: #f59e0b; margin-bottom: 8px;"><i class="fa-solid fa-coins"></i> Option Crypto (USDT BEP20)</h3>
+        <div style="margin-top: 15px; padding-bottom: 10px;">
+          <h3 style="font-size: 14px; color: #f59e0b; margin-bottom: 8px;"><i class="fa-solid fa-coins"></i> Dépôt Crypto (USDT)</h3>
           <div class="alert-box" style="margin-top: 5px;">
-            🎁 Bonus : +$1.00 offert ! (Le montant ne peut pas être réutilisé à l'identique).
+            🎁 Bonus : +$1.00 offert ! Une seule recharge à la fois : tant qu'une recharge est en cours ou répétée sur le même montant/intervalle, toute nouvelle soumission est bloquée.
           </div>
+
+          <div id="depositPendingWarning" class="hidden" style="margin-top: 10px; background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.5); color: #fde047; padding: 10px; border-radius: 8px; font-size: 12px; font-weight: 600;">
+            Votre recharge est en cours de traitement. Veuillez patienter avant de soumettre une nouvelle demande.
+          </div>
+
+           <div class="input-group" style="margin-top: 10px;">
+            <label for="depositNetwork">Réseau USDT</label>
+            <select id="depositNetwork" onchange="updateDepositNetwork()" style="width:100%; padding:10px; background:#0b0f1a; color:#fff; border:1px solid rgba(255,255,255,0.12); border-radius:10px;">
+              <option value="BEP20">BNB Smart Chain (BEP20)</option>
+              <option value="ERC20">Ethereum (ERC20)</option>
+            </select>
+          </div>
+
           <div class="input-group" style="margin-top: 10px;">
-            <label>Adresse USDT (BEP20) - <b>Étape 1 : Copier l'adresse</b></label>
+            <label id="depositAddrLabel">Adresse USDT (BEP20) - <b>Étape 1 : Copier l'adresse</b></label>
             <div class="copy-box">
               <input type="text" readonly value="0x2b8cfe743e2e2c05aedbaaf1fae75d2f839ce057" id="depositAddr">
-              <button onclick="markAddressCopied()" class="btn-sm">Copier</button>
+              <button type="button" onclick="markAddressCopied()" class="btn-sm">Copier</button>
             </div>
           </div>
-          <div class="input-group">
+
+          <div class="input-group" style="margin-top: 10px;">
             <label>Montant du dépôt ($) - Min: 10$</label>
-            <input type="number" id="depositAmount" min="10" placeholder="Ex: 55">
+            <input type="number" id="depositAmount" min="10" step="any" placeholder="Ex: 55">
           </div>
-          <div class="input-group">
+
+          <div class="input-group" style="margin-top: 10px;">
             <label>Preuve de paiement (Capture d'écran)</label>
             <input type="file" id="depositProof" accept="image/*" style="font-size: 11px; color:#cbd5e1;">
           </div>
-          <button onclick="submitDeposit()" class="btn-success" style="width: 100%; margin-top: 5px;">Valider le dépôt USDT (1 min)</button>
-        </div>
 
-        <!-- Option 2 : Mobile Money via PayDunya (9 Packs Glow Computing) -->
-        <div style="margin-top: 15px;">
-          <h3 style="font-size: 14px; color: #22c55e; margin-bottom: 8px;"><i class="fa-solid fa-mobile-screen-button"></i> Option Mobile Money (Packs Glow Computing)</h3>
-          <p class="text-small" style="margin-bottom: 10px;">Cliquez sur l'un de vos 9 packs pour payer directement via PayDunya :</p>
-          
-          <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
-            <button onclick="redirectToPayDunyaPack(1)" class="btn-sm" style="background:#1e293b; color:#fff; border:1px solid #334155; padding:8px; border-radius:6px; cursor:pointer; font-size:11px;">Pack 1<br>(6 100 F)</button>
-            <button onclick="redirectToPayDunyaPack(2)" class="btn-sm" style="background:#1e293b; color:#fff; border:1px solid #334155; padding:8px; border-radius:6px; cursor:pointer; font-size:11px;">Pack 2<br>(12 200 F)</button>
-            <button onclick="redirectToPayDunyaPack(3)" class="btn-sm" style="background:#1e293b; color:#fff; border:1px solid #334155; padding:8px; border-radius:6px; cursor:pointer; font-size:11px;">Pack 3<br>(18 300 F)</button>
-            <button onclick="redirectToPayDunyaPack(4)" class="btn-sm" style="background:#1e293b; color:#fff; border:1px solid #334155; padding:8px; border-radius:6px; cursor:pointer; font-size:11px;">Pack 4<br>(30 500 F)</button>
-            <button onclick="redirectToPayDunyaPack(5)" class="btn-sm" style="background:#1e293b; color:#fff; border:1px solid #334155; padding:8px; border-radius:6px; cursor:pointer; font-size:11px;">Pack 5<br>(48 600 F)</button>
-            <button onclick="redirectToPayDunyaPack(6)" class="btn-sm" style="background:#1e293b; color:#fff; border:1px solid #334155; padding:8px; border-radius:6px; cursor:pointer; font-size:11px;">Pack 6<br>(60 700 F)</button>
-            <button onclick="redirectToPayDunyaPack(7)" class="btn-sm" style="background:#1e293b; color:#fff; border:1px solid #334155; padding:8px; border-radius:6px; cursor:pointer; font-size:11px;">Pack 7<br>(121k F)</button>
-            <button onclick="redirectToPayDunyaPack(8)" class="btn-sm" style="background:#1e293b; color:#fff; border:1px solid #334155; padding:8px; border-radius:6px; cursor:pointer; font-size:11px;">Pack 8<br>(151k F)</button>
-            <button onclick="redirectToPayDunyaPack(9)" class="btn-sm" style="background:#1e293b; color:#fff; border:1px solid #334155; padding:8px; border-radius:6px; cursor:pointer; font-size:11px;">Pack 9<br>(301k F)</button>
-          </div>
+          <button id="submitDepositBtn" type="button" onclick="submitDeposit()" class="btn-success" style="width: 100%; margin-top: 12px;">Valider le dépôt USDT (1 min)</button>
         </div>
-
       </div>
     </div>
 
-    <!-- MODAL RETIRER (USDT + MOBILE MONEY) -->
+    <!-- MODAL RETIRER (USDT UNIQUEMENT) -->
     <div id="withdrawModal" class="modal-overlay hidden">
       <div class="modal-card card" style="max-height: 90vh; overflow-y: auto;">
         <div class="flex-between">
@@ -437,38 +428,22 @@
           <button onclick="closeModal('withdrawModal')" class="btn-close"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <p class="text-small" style="margin-top: 5px;">Seuls les gains journaliers peuvent être retirés. Le capital investi reste gelé en permanence.</p>
-        
+
         <div class="alert-box" style="margin-top: 8px; background: rgba(59, 130, 246, 0.1); border-color: rgba(59, 130, 246, 0.3); color: #93c5fd;">
-          ⏳ <b>Délai de traitement :</b> 24h à 72h. Votre demande sera enregistrée pour validation.
+          ⏳ <b>Délai de traitement :</b> 24h à 72h. Retraits disponibles uniquement en USDT.
         </div>
 
-        <!-- Choix du mode de retrait -->
-        <div class="input-group" style="margin-top: 10px;">
-          <label>Mode de retrait</label>
-          <select id="withdrawMethod" onchange="toggleWithdrawMethod()" style="width:100%; padding:10px; background:#1e293b; color:#fff; border:1px solid #334155; border-radius:8px;">
-            <option value="usdt">Crypto USDT (BEP20)</option>
-            <option value="momo">Mobile Money (Orange, MTN, Moov, etc.)</option>
-          </select>
-        </div>
-
-        <!-- Champ USDT -->
         <div id="usdtWithdrawGroup" class="input-group" style="margin-top: 10px;">
           <label>Adresse USDT (Verrouillée après saisie)</label>
-          <input type="text" id="withdrawAddress" placeholder="Votre adresse USDT">
+          <input type="text" id="withdrawAddress" placeholder="Votre adresse USDT (0x...)">
         </div>
 
-        <!-- Champ Mobile Money (Indicatif + Numéro) -->
-        <div id="momoWithdrawGroup" class="input-group hidden" style="margin-top: 10px;">
-          <label>Numéro Mobile Money (avec indicatif pays)</label>
-          <input type="text" id="withdrawMomoPhone" placeholder="Ex: +229 97000000 ou 00229...">
-        </div>
-
-        <div class="input-group">
+        <div class="input-group" style="margin-top: 10px;">
           <label>Montant du retrait ($)</label>
-          <input type="number" id="withdrawAmount" placeholder="Ex: 25">
+          <input type="number" id="withdrawAmount" min="1" step="any" placeholder="Ex: 25">
         </div>
-        
-        <button onclick="submitWithdrawal()" class="btn-danger" style="margin-top: 10px; width: 100%;">Confirmer le retrait</button>
+
+        <button type="button" onclick="submitWithdrawal()" class="btn-danger" style="margin-top: 12px; width: 100%;">Confirmer le retrait</button>
       </div>
     </div>
 
@@ -500,4 +475,4 @@
 
   <script src="script.js"></script>
 </body>
-</html>
+  </html>
