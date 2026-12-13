@@ -1,7 +1,6 @@
 {
   "name": "CIAMA TRADING",
   "short_name": "CIAMA Trade",
-  "description": "Plateforme d'investissement & Trading CIAMA TRADING",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -10,8 +9,8 @@
   "orientation": "portrait",
   "icons": [
     {
-      "src": "icon.svg",
-      "sizes": "any",
+      "src": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='%23070913'/><polygon points='256,88 156,232 356,232' fill='none' stroke='%23f5b324' stroke-width='18'/><polygon points='256,344 176,224 336,224' fill='none' stroke='%2329b6f6' stroke-width='18'/><path d='M165,305 L345,145 M345,145 L295,145 M345,145 L345,195' stroke='%23ff8f00' stroke-width='22' stroke-linecap='round' stroke-linejoin='round'/><text x='256' y='430' text-anchor='middle' fill='%23ffffff' font-family='Arial, sans-serif' font-size='42' font-weight='bold'>CIAMA TRADING</text></svg>",
+      "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "any"
     }
