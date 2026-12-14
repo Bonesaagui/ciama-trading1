@@ -934,12 +934,64 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
     console.log("Erreur distribution commissions :", err);
   }
 }
+function getDepositDayKey(value) {
+  const d = value ? new Date(value) : new Date();
+  if (Number.isNaN(d.getTime())) {
+    return new Date().toISOString().slice(0, 10);
+  }
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
-// --- SOUMISSION DE DÉPÔT SÉCURISÉE (ANTI-DOUBLON & TRAITEMENT EN COURS) ---
+function formatDepositDateTime(value) {
+  const d = value ? new Date(value) : new Date();
+  if (Number.isNaN(d.getTime())) {
+    return new Date().toLocaleString("fr-FR");
+  }
+  return d.toLocaleString("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  });
+}
+
+function hasDepositToday(records, nowMs = Date.now()) {
+  if (!Array.isArray(records) || records.length === 0) return false;
+  const todayKey = getDepositDayKey(nowMs);
+
+  return records.some((rec) => {
+    if (!rec || typeof isDepositRecord !== "function" || !isDepositRecord(rec)) {
+      return false;
+    }
+    const statusText = String(rec.status || "").toLowerCase();
+    if (statusText.includes("rejet") || statusText.includes("annul")) {
+      return false;
+    }
+    const rawDate = rec.createdAt || rec.date || rec.id;
+    const numDate = Number(rawDate);
+    const sourceDate =
+      typeof rawDate === "number" || (!Number.isNaN(numDate) && String(rawDate).length >= 10)
+        ? Number(rawDate)
+        : rawDate;
+    return getDepositDayKey(sourceDate) === todayKey;
+  });
+  }                        
+
+// --- SOUMISSION DE DÉPÔT SÉCURISÉE (1 RECHARGE/JOUR & CRÉDIT UNIQUE) ---
 async function submitDeposit() {
   if (isSubmittingDeposit || hasPendingDepositInHistory()) {
     refreshDepositLockState();
     alert("Votre recharge est en cours de traitement. Veuillez patienter avant de soumettre une nouvelle demande.");
+    return;
+  }
+
+  if (typeof hasDepositToday === "function" && hasDepositToday(historyRecords)) {
+    alert("Vous avez déjà effectué un rechargement aujourd'hui. Vous pourrez recharger à nouveau demain.");
     return;
   }
 
@@ -990,18 +1042,28 @@ async function submitDeposit() {
 
   try {
     usedDepositAmounts.push(amount);
-    const todayStr = getTodayDateString();
+    const todayStr = typeof getTodayDateString === "function"
+      ? getTodayDateString()
+      : (typeof getDepositDayKey === "function" ? getDepositDayKey(now) : new Date(now).toISOString().slice(0, 10));
+    const depositDateTimeStr = typeof formatDepositDateTime === "function"
+      ? formatDepositDateTime(now)
+      : new Date(now).toLocaleString("fr-FR");
     const depositRef = `${currentUser ? currentUser.email : "user"}_${now}_${amount}`;
 
     const record = {
       id: now,
       date: todayStr,
+      depositDate: typeof getDepositDayKey === "function" ? getDepositDayKey(now) : todayStr,
+      depositDateTime: depositDateTimeStr,
+      createdAt: new Date(now).toISOString(),
       depositRef: depositRef,
       type: `Dépôt USDT (${network})`,
       amount: `+$${amount.toFixed(2)}`,
       status: "En attente (1 min)",
       statusClass: "text-gold",
-      credited: false
+      credited: false,
+      approvedAt: null,
+      approvedDateTime: null
     };
 
     historyRecords.unshift(record);
@@ -1016,33 +1078,40 @@ async function submitDeposit() {
 
     setTimeout(async () => {
       try {
-        if (!record.credited) {
-          investedBalance = Number((investedBalance + amount + 1.00).toFixed(2));
-          record.status = "Approuvé";
-          record.statusClass = "text-green";
-          record.credited = true;
+        if (record.credited === true || isApprovedStatus(record.status)) {
+          return;
+        }
 
-          await saveUserData();
-          await updateBalances();
-          setupScheduleHighlight();
-          await renderHistory();
-          refreshDepositLockState();
+        const approvedNow = Date.now();
+        investedBalance = Number((Number(investedBalance || 0) + amount).toFixed(2));
+        record.status = "Approuvé";
+        record.statusClass = "text-green";
+        record.credited = true;
+        record.approvedAt = new Date(approvedNow).toISOString();
+        record.approvedDateTime = typeof formatDepositDateTime === "function"
+          ? formatDepositDateTime(approvedNow)
+          : new Date(approvedNow).toLocaleString("fr-FR");
 
-          let sponsorCode = currentUser ? currentUser.referredBy : null;
-          if (!sponsorCode && supabaseClient && currentUser) {
-            const { data: userData } = await supabaseClient
-              .from('users')
-              .select('referred_by')
-              .eq('email', currentUser.email)
-              .maybeSingle();
-            if (userData && userData.referred_by) {
-              sponsorCode = userData.referred_by;
-            }
+        await saveUserData();
+        await updateBalances();
+        setupScheduleHighlight();
+        await renderHistory();
+        refreshDepositLockState();
+
+        let sponsorCode = currentUser ? currentUser.referredBy : null;
+        if (!sponsorCode && supabaseClient && currentUser) {
+          const { data: userData } = await supabaseClient
+            .from('users')
+            .select('referred_by')
+            .eq('email', currentUser.email)
+            .maybeSingle();
+          if (userData && userData.referred_by) {
+            sponsorCode = userData.referred_by;
           }
+        }
 
-          if (sponsorCode && currentUser) {
-            await distributeReferralCommissions(amount, currentUser.email, sponsorCode, depositRef);
-          }
+        if (sponsorCode && currentUser && typeof distributeReferralCommissions === "function") {
+          await distributeReferralCommissions(amount, currentUser.email, sponsorCode, depositRef);
         }
       } catch (err) {
         console.log("Erreur finalisation dépôt :", err);
