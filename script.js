@@ -461,26 +461,101 @@ async function initDashboard() {
 }
 
 // --- VÉRIFICATION & APPROBATION AUTOMATIQUE DES DÉPÔTS EN ATTENTE ---
+function getDepositDayKey(value) {
+  const d = value ? new Date(value) : new Date();
+  if (Number.isNaN(d.getTime())) {
+    return new Date().toISOString().slice(0, 10);
+  }
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatDepositDateTime(value) {
+  const d = value ? new Date(value) : new Date();
+  if (Number.isNaN(d.getTime())) {
+    return new Date().toLocaleString("fr-FR");
+  }
+  return d.toLocaleString("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  });
+}
+
+function hasDepositToday(records, nowMs = Date.now()) {
+  if (!Array.isArray(records) || records.length === 0) return false;
+  const todayKey = getDepositDayKey(nowMs);
+
+  return records.some((item) => {
+    if (!item || typeof isDepositRecord !== "function" || !isDepositRecord(item)) {
+      return false;
+    }
+    const statusText = String(item.status || "").toLowerCase();
+    if (statusText.includes("rejet") || statusText.includes("annul")) {
+      return false;
+    }
+    const rawDate = item.createdAt || item.date || item.id;
+    const numDate = Number(rawDate);
+    const sourceDate =
+      typeof rawDate === "number" || (!Number.isNaN(numDate) && String(rawDate).length >= 10)
+        ? Number(rawDate)
+        : rawDate;
+    return getDepositDayKey(sourceDate) === todayKey;
+  });
+}
+
 async function checkAndApprovePendingDeposits() {
   if (!Array.isArray(historyRecords) || historyRecords.length === 0) return;
   const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const nowLabel = formatDepositDateTime(now);
   let updated = false;
 
   for (const rec of historyRecords) {
+    if (!rec) continue;
+
+    // Enregistre la date et l'heure du dépôt si absentes
+    const rawCreated = rec.createdAt || rec.date || rec.id || now;
+    const numCreated = Number(rawCreated);
+    const createdSource =
+      typeof rawCreated === "number" || (!Number.isNaN(numCreated) && String(rawCreated).length >= 10)
+        ? Number(rawCreated)
+        : rawCreated;
+
+    if (!rec.createdAt) {
+      rec.createdAt = new Date(createdSource).toISOString();
+    }
+    if (!rec.depositDate) {
+      rec.depositDate = getDepositDayKey(createdSource);
+    }
+    if (!rec.depositDateTime) {
+      rec.depositDateTime = formatDepositDateTime(createdSource);
+    }
+
     const isPendingDeposit = isDepositRecord(rec) && isPendingStatus(rec.status);
     const isReadyAfter1Min = !rec.id || (now - Number(rec.id) >= 60000);
 
     if (isPendingDeposit && isReadyAfter1Min && !rec.credited) {
       const amount = parseNumericAmount(rec.amount);
-      investedBalance = Number((investedBalance + amount + 1.00).toFixed(2));
       rec.status = "Approuvé";
       rec.statusClass = "text-green";
       rec.credited = true;
+      rec.approvedAt = nowIso;
+      rec.approvedDateTime = nowLabel;
       updated = true;
+
+      if (amount > 0) {
+        investedBalance = Number((investedBalance + amount).toFixed(2));
+      }
 
       const depositRef = rec.depositId || String(rec.id || Date.now());
       const sponsorCode = currentUser ? currentUser.referredBy : null;
-      if (sponsorCode && currentUser && amount > 0) {
+      if (sponsorCode && currentUser && amount > 0 && typeof distributeReferralCommissions === "function") {
         await distributeReferralCommissions(amount, currentUser.email, sponsorCode, depositRef);
       }
     } else if (isApprovedStatus(rec.status) && !rec.credited && !isWithdrawalRecord(rec)) {
@@ -495,6 +570,10 @@ async function checkAndApprovePendingDeposits() {
       rec.status = "Approuvé";
       rec.statusClass = "text-green";
       rec.credited = true;
+      if (!rec.approvedAt) {
+        rec.approvedAt = nowIso;
+        rec.approvedDateTime = nowLabel;
+      }
       updated = true;
     }
   }
@@ -503,7 +582,8 @@ async function checkAndApprovePendingDeposits() {
     await saveUserData();
     await updateBalances();
   }
-}
+  }
+      
 
 async function updateBalances() {
   const totalAssets = Number((investedBalance + dailyGains).toFixed(2));
