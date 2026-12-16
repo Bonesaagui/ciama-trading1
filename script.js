@@ -1076,41 +1076,7 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
     console.log("Erreur distribution commissions :", err);
   }
 }
-
-function getDepositDayKey(value) {
-  const d = value ? new Date(value) : new Date();
-  if (Number.isNaN(d.getTime())) {
-    return new Date().toISOString().slice(0, 10);
-  }
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function hasDepositToday(records, nowMs = Date.now()) {
-  if (!Array.isArray(records) || records.length === 0) return false;
-  const todayKey = getDepositDayKey(nowMs);
-
-  return records.some((rec) => {
-    if (!rec || typeof isDepositRecord !== "function" || !isDepositRecord(rec)) {
-      return false;
-    }
-    const statusText = String(rec.status || "").toLowerCase();
-    if (statusText.includes("rejet") || statusText.includes("annul")) {
-      return false;
-    }
-    const rawDate = rec.date || rec.id;
-    const numDate = Number(rawDate);
-    const sourceDate =
-      typeof rawDate === "number" || (!Number.isNaN(numDate) && String(rawDate).length >= 10)
-        ? Number(rawDate)
-        : rawDate;
-    return getDepositDayKey(sourceDate) === todayKey;
-  });
-}
                         
-
 // --- SOUMISSION DE DÉPÔT SÉCURISÉE (1 RECHARGE/JOUR & CRÉDIT UNIQUE) ---
 async function submitDeposit() {
   if (isSubmittingDeposit || hasPendingDepositInHistory()) {
