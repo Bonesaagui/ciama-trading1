@@ -136,7 +136,28 @@
             <span>Activité</span>
           </div>
         </div>
+                <!-- DEUX OPTIONS HORIZONTALES : RETRAITS & SIGNAUX VALIDÉS -->
+        <div style="margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <button type="button" onclick="openWithdrawalsHistoryModal()" style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(251, 191, 36, 0.35); border-radius: 12px; padding: 14px 12px; color: #f8fafc; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 6px;">
+            <span style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+              <i class="fa-solid fa-money-bill-transfer" style="color: #fbbf24; font-size: 16px;"></i>
+              <i class="fa-solid fa-chevron-right" style="color: #94a3b8; font-size: 12px;"></i>
+            </span>
+            <span style="font-size: 13px; font-weight: 700; color: #f8fafc;">Historique des retraits</span>
+            <span style="font-size: 11px; color: #94a3b8;">Demandes, montants &amp; statut</span>
+          </button>
 
+          <button type="button" onclick="openSignalsHistoryModal()" style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(52, 211, 153, 0.35); border-radius: 12px; padding: 14px 12px; color: #f8fafc; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 6px;">
+            <span style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+              <i class="fa-solid fa-circle-check" style="color: #34d399; font-size: 16px;"></i>
+              <i class="fa-solid fa-chevron-right" style="color: #94a3b8; font-size: 12px;"></i>
+            </span>
+            <span style="font-size: 13px; font-weight: 700; color: #f8fafc;">Signaux validés</span>
+            <span style="font-size: 11px; color: #94a3b8;">Gains journaliers par date</span>
+          </button>
+        </div>
+
+          
         <!-- SECTION HISTORIQUE RÉCENT -->
         <div style="margin-top: 20px;">
           <h3 style="font-size: 16px; font-weight: bold; margin-bottom: 12px; color: #f8fafc;">Historique récent</h3>
@@ -446,7 +467,63 @@
         <button type="button" onclick="submitWithdrawal()" class="btn-danger" style="margin-top: 12px; width: 100%;">Confirmer le retrait</button>
       </div>
     </div>
+    <!-- MODAL HISTORIQUE DES RETRAITS -->
+    <div id="withdrawalsHistoryModal" class="modal-overlay hidden">
+      <div class="modal-card card" style="max-height: 85vh; overflow-y: auto;">
+        <div class="flex-between">
+          <h2>Historique des Retraits</h2>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button type="button" id="toggleWithdrawalsPrivacyBtn" onclick="toggleWithdrawalsPrivacy()" class="btn-sm" style="font-size: 11px; padding: 5px 10px;">
+              <i class="fa-solid fa-eye-slash"></i> Masquer
+            </button>
+            <button onclick="closeModal('withdrawalsHistoryModal')" class="btn-close"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+        </div>
+        <div class="table-container" style="margin-top: 15px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Montant</th>
+                <th>Statut</th>
+              </tr>
+            </thead>
+            <tbody id="withdrawalsHistoryTable">
+              <tr>
+                <td colspan="3" style="text-align: center; color: #64748b;">Aucun retrait</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
 
+    <!-- MODAL HISTORIQUE DES SIGNAUX VALIDÉS -->
+    <div id="signalsHistoryModal" class="modal-overlay hidden">
+      <div class="modal-card card" style="max-height: 85vh; overflow-y: auto;">
+        <div class="flex-between">
+          <h2>Signaux Validés</h2>
+          <button onclick="closeModal('signalsHistoryModal')" class="btn-close"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="table-container" style="margin-top: 15px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Signal</th>
+                <th>Gain</th>
+              </tr>
+            </thead>
+            <tbody id="signalsHistoryTable">
+              <tr>
+                <td colspan="3" style="text-align: center; color: #64748b;">Aucun signal validé</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    
     <!-- Barre de Navigation Inférieure -->
     <nav class="bottom-nav-bar">
       <button onclick="switchNavTab('maison')" class="nav-bar-item active" id="navMaison">
