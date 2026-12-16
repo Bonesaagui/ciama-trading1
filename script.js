@@ -1472,6 +1472,94 @@ function openSignalsHistoryModal() {
     if (modal) modal.classList.remove("hidden");
   }
 }
+// --- HISTORIQUE SÉPARÉ : DÉPÔTS RÉELS & BONUS ---
+function isBonusRecord(rec) {
+  const t = String(rec?.type || "").toLowerCase();
+  return t.includes("bonus") || t.includes("parrainage") || t.includes("prime");
+}
+
+function renderDepositsHistory() {
+  const tbody = document.getElementById("depositsHistoryTable");
+  if (!tbody) return;
+
+  tbody.innerHTML = "";
+
+  const deposits = Array.isArray(historyRecords)
+    ? historyRecords.filter((rec) => typeof isDepositRecord === "function" && isDepositRecord(rec))
+    : [];
+
+  if (deposits.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding: 15px; color:#64748b;">Aucun dépôt effectué</td></tr>`;
+    return;
+  }
+
+  deposits.forEach((rec) => {
+    const isApproved =
+      (typeof isApprovedStatus === "function" && isApprovedStatus(rec.status)) ||
+      rec.statusClass === "text-green";
+    const statusColor = isApproved ? "#22c55e" : "#eab308";
+    const dateLabel = rec.depositDateTime || (typeof getRecordDateText === "function" ? getRecordDateText(rec) : (rec.date || "-"));
+    const amountText = rec.amount || "$0.00";
+
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td style="padding: 10px 5px; font-size: 12px; color: #cbd5e1;">${dateLabel}</td>
+      <td style="padding: 10px 5px; font-weight: bold; font-size: 13px; color: #f8fafc;">${amountText}</td>
+      <td style="padding: 10px 5px; font-weight: bold; font-size: 12px; color: ${statusColor};">${rec.status || "En attente"}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderBonusHistory() {
+  const tbody = document.getElementById("bonusHistoryTable");
+  if (!tbody) return;
+
+  tbody.innerHTML = "";
+
+  const bonuses = Array.isArray(historyRecords)
+    ? historyRecords.filter(isBonusRecord)
+    : [];
+
+  if (bonuses.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding: 15px; color:#64748b;">Aucun bonus reçu</td></tr>`;
+    return;
+  }
+
+  bonuses.forEach((rec) => {
+    const dateLabel = typeof getRecordDateText === "function" ? getRecordDateText(rec) : (rec.date || "-");
+    const bonusLabel = rec.type || "Bonus";
+    const amountText = rec.amount || "+$0.00";
+
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td style="padding: 10px 5px; font-size: 12px; color: #cbd5e1;">${dateLabel}</td>
+      <td style="padding: 10px 5px; font-weight: bold; font-size: 12px; color: #eab308;">${bonusLabel}</td>
+      <td style="padding: 10px 5px; font-weight: bold; font-size: 13px; color: #22c55e;">${amountText}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function openDepositsHistoryModal() {
+  renderDepositsHistory();
+  if (typeof openModal === "function") {
+    openModal("depositsHistoryModal");
+  } else {
+    const modal = document.getElementById("depositsHistoryModal");
+    if (modal) modal.classList.remove("hidden");
+  }
+}
+
+function openBonusHistoryModal() {
+  renderBonusHistory();
+  if (typeof openModal === "function") {
+    openModal("bonusHistoryModal");
+  } else {
+    const modal = document.getElementById("bonusHistoryModal");
+    if (modal) modal.classList.remove("hidden");
+  }
+}
 
 function copyInviteCodeOnly() {
   const input = document.getElementById('inviteCodeOnlyDisplay');
