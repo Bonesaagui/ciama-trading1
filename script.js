@@ -899,16 +899,150 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
               let historyL3 = level3Sponsor.history_records || [];
               if (typeof historyL3 === 'string') {
                 try { historyL3 = JSON.parse(historyL3); } catch (e) { historyL3 = []; }
+// --- VÉRIFICATION : LE PARRAIN A-T-IL DÉJÀ REÇU UN BONUS POUR CE FILLEUL (À VIE) ? ---
+function hasLifetimeReferralBonusForUser(sponsorHistory, referredUserEmail) {
+  if (!Array.isArray(sponsorHistory) || !referredUserEmail) return false;
+  const targetEmail = String(referredUserEmail).trim().toLowerCase();
+
+  return sponsorHistory.some((item) => {
+    if (!item) return false;
+    const typeText = String(item.type || "").toLowerCase();
+    const isBonus = typeText.includes("bonus parrainage");
+    const sameEmailInType = typeText.includes(`(${targetEmail})`);
+    const sameFromUser = String(item.fromUser || "").trim().toLowerCase() === targetEmail;
+    return isBonus && (sameEmailInType || sameFromUser);
+  });
+}
+
+// --- DISTRIBUTION MULTI-NIVEAUX DES COMMISSIONS (5%, 2%, 1%) : 1 SEULE FOIS PAR FILLEUL À VIE ---
+async function distributeReferralCommissions(depositAmount, userEmail, sponsorCode, depositRef = "") {
+  if (!sponsorCode || !supabaseClient || !depositAmount || depositAmount <= 0 || !userEmail) return;
+
+  // 1. Verrou côté filleul : uniquement le tout premier dépôt approuvé donne droit aux commissions
+  if (typeof currentUser !== "undefined" && currentUser && currentUser.firstDepositBonusPaid === true) {
+    return;
+  }
+
+  if (Array.isArray(historyRecords) && typeof isDepositRecord === "function" && typeof isApprovedStatus === "function") {
+    const approvedDepositsCount = historyRecords.filter(
+      (rec) => isDepositRecord(rec) && isApprovedStatus(rec.status)
+    ).length;
+
+    if (approvedDepositsCount > 1) {
+      if (typeof currentUser !== "undefined" && currentUser) {
+        currentUser.firstDepositBonusPaid = true;
+        if (typeof saveUserData === "function") await saveUserData();
+      }
+      return;
+    }
+  }
+
+  const todayStr = getTodayDateString();
+  const effectiveRef = depositRef || `${userEmail}_first_deposit`;
+
+  try {
+    const { data: level1Sponsor } = await supabaseClient
+      .from('users')
+      .select('email, daily_gains, history_records, referred_by')
+      .eq('invite_code', sponsorCode)
+      .maybeSingle();
+
+    if (level1Sponsor) {
+      let historyL1 = level1Sponsor.history_records || [];
+      if (typeof historyL1 === 'string') {
+        try { historyL1 = JSON.parse(historyL1); } catch (e) { historyL1 = []; }
+      }
+      if (!Array.isArray(historyL1)) historyL1 = [];
+
+      // Niveau 1 (5%) : payé uniquement si ce parrain n'a JAMAIS reçu de bonus pour ce filleul
+      if (!hasLifetimeReferralBonusForUser(historyL1, userEmail)) {
+        const commissionL1 = Number((depositAmount * 0.05).toFixed(2));
+        const currentGainsL1 = Number(level1Sponsor.daily_gains) || 0;
+
+        historyL1.unshift({
+          id: Date.now(),
+          date: todayStr,
+          fromUser: userEmail,
+          depositRef: effectiveRef,
+          type: `Bonus Parrainage 5% (${userEmail})`,
+          amount: `+$${commissionL1.toFixed(2)}`,
+          status: "Approuvé",
+          statusClass: "text-green",
+          credited: true
+        });
+
+        await supabaseClient
+          .from('users')
+          .update({
+            daily_gains: Number((currentGainsL1 + commissionL1).toFixed(2)),
+            history_records: historyL1
+          })
+          .eq('invite_code', sponsorCode);
+      }
+
+      if (level1Sponsor.referred_by) {
+        const { data: level2Sponsor } = await supabaseClient
+          .from('users')
+          .select('email, daily_gains, history_records, referred_by')
+          .eq('invite_code', level1Sponsor.referred_by)
+          .maybeSingle();
+
+        if (level2Sponsor) {
+          let historyL2 = level2Sponsor.history_records || [];
+          if (typeof historyL2 === 'string') {
+            try { historyL2 = JSON.parse(historyL2); } catch (e) { historyL2 = []; }
+          }
+          if (!Array.isArray(historyL2)) historyL2 = [];
+
+          // Niveau 2 (2%) : payé uniquement si ce parrain n'a JAMAIS reçu de bonus pour ce filleul
+          if (!hasLifetimeReferralBonusForUser(historyL2, userEmail)) {
+            const commissionL2 = Number((depositAmount * 0.02).toFixed(2));
+            const currentGainsL2 = Number(level2Sponsor.daily_gains) || 0;
+
+            historyL2.unshift({
+              id: Date.now() + 1,
+              date: todayStr,
+              fromUser: userEmail,
+              depositRef: effectiveRef,
+              type: `Bonus Parrainage 2% (${userEmail})`,
+              amount: `+$${commissionL2.toFixed(2)}`,
+              status: "Approuvé",
+              statusClass: "text-green",
+              credited: true
+            });
+
+            await supabaseClient
+              .from('users')
+              .update({
+                daily_gains: Number((currentGainsL2 + commissionL2).toFixed(2)),
+                history_records: historyL2
+              })
+              .eq('invite_code', level1Sponsor.referred_by);
+          }
+
+          if (level2Sponsor.referred_by) {
+            const { data: level3Sponsor } = await supabaseClient
+              .from('users')
+              .select('email, daily_gains, history_records')
+              .eq('invite_code', level2Sponsor.referred_by)
+              .maybeSingle();
+
+            if (level3Sponsor) {
+              let historyL3 = level3Sponsor.history_records || [];
+              if (typeof historyL3 === 'string') {
+                try { historyL3 = JSON.parse(historyL3); } catch (e) { historyL3 = []; }
               }
               if (!Array.isArray(historyL3)) historyL3 = [];
 
-              if (!hasDuplicateReferralBonus(historyL3, userEmail, "1%", effectiveRef, todayStr)) {
+              // Niveau 3 (1%) : payé uniquement si ce parrain n'a JAMAIS reçu de bonus pour ce filleul
+              if (!hasLifetimeReferralBonusForUser(historyL3, userEmail)) {
                 const commissionL3 = Number((depositAmount * 0.01).toFixed(2));
                 const currentGainsL3 = Number(level3Sponsor.daily_gains) || 0;
 
                 historyL3.unshift({
                   id: Date.now() + 2,
                   date: todayStr,
+                  fromUser: userEmail,
                   depositRef: effectiveRef,
                   type: `Bonus Parrainage 1% (${userEmail})`,
                   amount: `+$${commissionL3.toFixed(2)}`,
@@ -930,10 +1064,19 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
         }
       }
     }
+
+    // 2. Verrouiller définitivement le compte du filleul pour qu'aucun futur dépôt ne déclenche de bonus
+    if (typeof currentUser !== "undefined" && currentUser) {
+      currentUser.firstDepositBonusPaid = true;
+      if (typeof saveUserData === "function") {
+        await saveUserData();
+      }
+    }
   } catch (err) {
     console.log("Erreur distribution commissions :", err);
   }
 }
+
 function getDepositDayKey(value) {
   const d = value ? new Date(value) : new Date();
   if (Number.isNaN(d.getTime())) {
@@ -943,21 +1086,6 @@ function getDepositDayKey(value) {
   const month = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-function formatDepositDateTime(value) {
-  const d = value ? new Date(value) : new Date();
-  if (Number.isNaN(d.getTime())) {
-    return new Date().toLocaleString("fr-FR");
-  }
-  return d.toLocaleString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit"
-  });
 }
 
 function hasDepositToday(records, nowMs = Date.now()) {
@@ -972,7 +1100,7 @@ function hasDepositToday(records, nowMs = Date.now()) {
     if (statusText.includes("rejet") || statusText.includes("annul")) {
       return false;
     }
-    const rawDate = rec.createdAt || rec.date || rec.id;
+    const rawDate = rec.date || rec.id;
     const numDate = Number(rawDate);
     const sourceDate =
       typeof rawDate === "number" || (!Number.isNaN(numDate) && String(rawDate).length >= 10)
@@ -980,7 +1108,8 @@ function hasDepositToday(records, nowMs = Date.now()) {
         : rawDate;
     return getDepositDayKey(sourceDate) === todayKey;
   });
-  }                        
+}
+                        
 
 // --- SOUMISSION DE DÉPÔT SÉCURISÉE (1 RECHARGE/JOUR & CRÉDIT UNIQUE) ---
 async function submitDeposit() {
