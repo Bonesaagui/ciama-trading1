@@ -68,7 +68,7 @@ function isDepositRecord(rec) {
 
 function isWithdrawalRecord(rec) {
   const t = String(rec?.type || "").toLowerCase();
-  return t.includes("retrait");
+  return t.includes("retrait") || t.includes("withdraw");
 }
 
 function isPendingStatus(status) {
@@ -136,7 +136,7 @@ async function handleRegister(e) {
     if (!sponsorFound) {
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key.startsWith('ciama_user_')) {
+        if (key && key.startsWith('ciama_user_')) {
           try {
             const uData = JSON.parse(localStorage.getItem(key));
             if (uData && uData.inviteCode === inviteCodeInput) {
@@ -167,7 +167,8 @@ async function handleRegister(e) {
     usedDepositAmounts: [],
     inviteCode,
     referredBy: inviteCodeInput,
-    teamMembers: []
+    teamMembers: [],
+    firstDepositBonusPaid: false
   };
 
   localStorage.setItem('ciama_user_' + email, JSON.stringify(userData));
@@ -204,10 +205,10 @@ function processMultiLevelReferral(sponsorCode, referralEmail) {
   const todayDate = new Date().toLocaleDateString('fr-FR');
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key.startsWith('ciama_user_')) {
+    if (key && key.startsWith('ciama_user_')) {
       try {
         const uData = JSON.parse(localStorage.getItem(key));
-        if (uData.inviteCode === sponsorCode) {
+        if (uData && uData.inviteCode === sponsorCode) {
           if (!uData.teamMembers) uData.teamMembers = [];
           if (!uData.teamMembers.some(m => m.email === referralEmail)) {
             uData.teamMembers.push({ email: referralEmail, level: "Niveau 1", date: todayDate });
@@ -247,7 +248,13 @@ async function handleLogin(e) {
 
         let historyArr = data.history_records || [];
         if (typeof historyArr === 'string') {
-          try { historyArr = JSON.parse(historyArr); } catch (e) { historyArr = []; }
+          try { historyArr = JSON.parse(historyArr); } catch (err) { historyArr = []; }
+        }
+
+        const localSaved = localStorage.getItem('ciama_user_' + email);
+        let localParsed = null;
+        if (localSaved) {
+          try { localParsed = JSON.parse(localSaved); } catch (err) {}
         }
 
         currentUser = {
@@ -255,14 +262,15 @@ async function handleLogin(e) {
           password: data.password || pass,
           investedBalance: Number(data.balance) || 0,
           dailyGains: Number(data.daily_gains) || 0,
-          lockedWithdrawAddress: data.withdraw_address || "",
-          hasTradedToday: false,
-          lastTradeDate: "",
+          lockedWithdrawAddress: data.withdraw_address || (localParsed && localParsed.lockedWithdrawAddress) || "",
+          hasTradedToday: Boolean(localParsed && localParsed.hasTradedToday),
+          lastTradeDate: (localParsed && localParsed.lastTradeDate) || "",
           historyRecords: Array.isArray(historyArr) ? historyArr : [],
-          usedDepositAmounts: [],
-          inviteCode: data.invite_code || "CIAMA100",
-          referredBy: data.referred_by || null,
-          teamMembers: []
+          usedDepositAmounts: (localParsed && Array.isArray(localParsed.usedDepositAmounts)) ? localParsed.usedDepositAmounts : [],
+          inviteCode: data.invite_code || (localParsed && localParsed.inviteCode) || "CIAMA100",
+          referredBy: data.referred_by || (localParsed && localParsed.referredBy) || null,
+          teamMembers: (localParsed && Array.isArray(localParsed.teamMembers)) ? localParsed.teamMembers : [],
+          firstDepositBonusPaid: Boolean(localParsed && localParsed.firstDepositBonusPaid)
         };
 
         loadUserDataFromMemory(currentUser);
@@ -346,7 +354,8 @@ async function saveUserData() {
     usedDepositAmounts,
     inviteCode: currentUser.inviteCode,
     referredBy: currentUser.referredBy || null,
-    teamMembers
+    teamMembers,
+    firstDepositBonusPaid: Boolean(currentUser.firstDepositBonusPaid)
   };
 
   localStorage.setItem('ciama_user_' + currentUser.email, JSON.stringify(data));
@@ -374,6 +383,8 @@ function switchAuthTab(tab) {
   const loginForm = document.getElementById('loginForm');
   const regBtn = document.getElementById('tabRegisterBtn');
   const loginBtn = document.getElementById('tabLoginBtn');
+
+  if (!regForm || !loginForm || !regBtn || !loginBtn) return;
 
   if (tab === 'register') {
     regForm.classList.remove('hidden');
@@ -417,7 +428,7 @@ async function initDashboard() {
         if (data.history_records) {
           let recs = data.history_records;
           if (typeof recs === 'string') {
-            try { recs = JSON.parse(recs); } catch (e) {}
+            try { recs = JSON.parse(recs); } catch (err) {}
           }
           if (Array.isArray(recs)) historyRecords = recs;
         }
@@ -519,7 +530,6 @@ async function checkAndApprovePendingDeposits() {
   for (const rec of historyRecords) {
     if (!rec) continue;
 
-    // Enregistre la date et l'heure du dépôt si absentes
     const rawCreated = rec.createdAt || rec.date || rec.id || now;
     const numCreated = Number(rawCreated);
     const createdSource =
@@ -582,8 +592,7 @@ async function checkAndApprovePendingDeposits() {
     await saveUserData();
     await updateBalances();
   }
-  }
-      
+}
 
 async function updateBalances() {
   const totalAssets = Number((investedBalance + dailyGains).toFixed(2));
@@ -779,126 +788,6 @@ function refreshDepositLockState() {
   }
 }
 
-// --- VÉRIFICATION ANTI-DOUBLON BONUS PARRAINAGE (MÊME RECHARGE / MÊME JOUR) ---
-function hasDuplicateReferralBonus(historyArr, userEmail, levelTag, depositRef, dateStr) {
-  if (!Array.isArray(historyArr)) return false;
-  const emailLower = String(userEmail || "").trim().toLowerCase();
-  const levelLower = String(levelTag || "").trim().toLowerCase();
-
-  return historyArr.some((item) => {
-    if (!item) return false;
-    if (depositRef && item.depositRef && String(item.depositRef) === String(depositRef)) {
-      const t = String(item.type || "").toLowerCase();
-      if (t.includes("bonus parrainage") && t.includes(emailLower) && (!levelLower || t.includes(levelLower))) {
-        return true;
-      }
-    }
-
-    const t = String(item.type || "").toLowerCase();
-    const itemDate = item.date || (item.id ? new Date(Number(item.id)).toISOString().split('T')[0] : "");
-    return (
-      t.includes("bonus parrainage") &&
-      t.includes(emailLower) &&
-      (!levelLower || t.includes(levelLower)) &&
-      itemDate === dateStr
-    );
-  });
-}
-
-// --- DISTRIBUTION MULTI-NIVEAUX DES COMMISSIONS (5%, 2%, 1%) SANS DOUBLON ---
-async function distributeReferralCommissions(depositAmount, userEmail, sponsorCode, depositRef = "") {
-  if (!sponsorCode || !supabaseClient || !depositAmount || depositAmount <= 0) return;
-
-  const todayStr = getTodayDateString();
-  const effectiveRef = depositRef || `${userEmail}_${todayStr}_${Math.round(depositAmount * 100)}`;
-
-  try {
-    const { data: level1Sponsor } = await supabaseClient
-      .from('users')
-      .select('email, daily_gains, history_records, referred_by')
-      .eq('invite_code', sponsorCode)
-      .maybeSingle();
-
-    if (level1Sponsor) {
-      let historyL1 = level1Sponsor.history_records || [];
-      if (typeof historyL1 === 'string') {
-        try { historyL1 = JSON.parse(historyL1); } catch (e) { historyL1 = []; }
-      }
-      if (!Array.isArray(historyL1)) historyL1 = [];
-
-      if (!hasDuplicateReferralBonus(historyL1, userEmail, "5%", effectiveRef, todayStr)) {
-        const commissionL1 = Number((depositAmount * 0.05).toFixed(2));
-        const currentGainsL1 = Number(level1Sponsor.daily_gains) || 0;
-
-        historyL1.unshift({
-          id: Date.now(),
-          date: todayStr,
-          depositRef: effectiveRef,
-          type: `Bonus Parrainage 5% (${userEmail})`,
-          amount: `+$${commissionL1.toFixed(2)}`,
-          status: "Approuvé",
-          statusClass: "text-green",
-          credited: true
-        });
-
-        await supabaseClient
-          .from('users')
-          .update({
-            daily_gains: Number((currentGainsL1 + commissionL1).toFixed(2)),
-            history_records: historyL1
-          })
-          .eq('invite_code', sponsorCode);
-      }
-
-      if (level1Sponsor.referred_by) {
-        const { data: level2Sponsor } = await supabaseClient
-          .from('users')
-          .select('email, daily_gains, history_records, referred_by')
-          .eq('invite_code', level1Sponsor.referred_by)
-          .maybeSingle();
-
-        if (level2Sponsor) {
-          let historyL2 = level2Sponsor.history_records || [];
-          if (typeof historyL2 === 'string') {
-            try { historyL2 = JSON.parse(historyL2); } catch (e) { historyL2 = []; }
-          }
-          if (!Array.isArray(historyL2)) historyL2 = [];
-
-          if (!hasDuplicateReferralBonus(historyL2, userEmail, "2%", effectiveRef, todayStr)) {
-            const commissionL2 = Number((depositAmount * 0.02).toFixed(2));
-            const currentGainsL2 = Number(level2Sponsor.daily_gains) || 0;
-
-            historyL2.unshift({
-              id: Date.now() + 1,
-              date: todayStr,
-              depositRef: effectiveRef,
-              type: `Bonus Parrainage 2% (${userEmail})`,
-              amount: `+$${commissionL2.toFixed(2)}`,
-              status: "Approuvé",
-              statusClass: "text-green",
-              credited: true
-            });
-
-            await supabaseClient
-              .from('users')
-              .update({
-                daily_gains: Number((currentGainsL2 + commissionL2).toFixed(2)),
-                history_records: historyL2
-              })
-              .eq('invite_code', level1Sponsor.referred_by);
-          }
-
-          if (level2Sponsor.referred_by) {
-            const { data: level3Sponsor } = await supabaseClient
-              .from('users')
-              .select('email, daily_gains, history_records')
-              .eq('invite_code', level2Sponsor.referred_by)
-              .maybeSingle();
-
-            if (level3Sponsor) {
-              let historyL3 = level3Sponsor.history_records || [];
-              if (typeof historyL3 === 'string') {
-                try { historyL3 = JSON.parse(historyL3); } catch (e) { historyL3 = []; }
 // --- VÉRIFICATION : LE PARRAIN A-T-IL DÉJÀ REÇU UN BONUS POUR CE FILLEUL (À VIE) ? ---
 function hasLifetimeReferralBonusForUser(sponsorHistory, referredUserEmail) {
   if (!Array.isArray(sponsorHistory) || !referredUserEmail) return false;
@@ -918,7 +807,6 @@ function hasLifetimeReferralBonusForUser(sponsorHistory, referredUserEmail) {
 async function distributeReferralCommissions(depositAmount, userEmail, sponsorCode, depositRef = "") {
   if (!sponsorCode || !supabaseClient || !depositAmount || depositAmount <= 0 || !userEmail) return;
 
-  // 1. Verrou côté filleul : uniquement le tout premier dépôt approuvé donne droit aux commissions
   if (typeof currentUser !== "undefined" && currentUser && currentUser.firstDepositBonusPaid === true) {
     return;
   }
@@ -950,11 +838,10 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
     if (level1Sponsor) {
       let historyL1 = level1Sponsor.history_records || [];
       if (typeof historyL1 === 'string') {
-        try { historyL1 = JSON.parse(historyL1); } catch (e) { historyL1 = []; }
+        try { historyL1 = JSON.parse(historyL1); } catch (err) { historyL1 = []; }
       }
       if (!Array.isArray(historyL1)) historyL1 = [];
 
-      // Niveau 1 (5%) : payé uniquement si ce parrain n'a JAMAIS reçu de bonus pour ce filleul
       if (!hasLifetimeReferralBonusForUser(historyL1, userEmail)) {
         const commissionL1 = Number((depositAmount * 0.05).toFixed(2));
         const currentGainsL1 = Number(level1Sponsor.daily_gains) || 0;
@@ -990,11 +877,10 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
         if (level2Sponsor) {
           let historyL2 = level2Sponsor.history_records || [];
           if (typeof historyL2 === 'string') {
-            try { historyL2 = JSON.parse(historyL2); } catch (e) { historyL2 = []; }
+            try { historyL2 = JSON.parse(historyL2); } catch (err) { historyL2 = []; }
           }
           if (!Array.isArray(historyL2)) historyL2 = [];
 
-          // Niveau 2 (2%) : payé uniquement si ce parrain n'a JAMAIS reçu de bonus pour ce filleul
           if (!hasLifetimeReferralBonusForUser(historyL2, userEmail)) {
             const commissionL2 = Number((depositAmount * 0.02).toFixed(2));
             const currentGainsL2 = Number(level2Sponsor.daily_gains) || 0;
@@ -1030,11 +916,10 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
             if (level3Sponsor) {
               let historyL3 = level3Sponsor.history_records || [];
               if (typeof historyL3 === 'string') {
-                try { historyL3 = JSON.parse(historyL3); } catch (e) { historyL3 = []; }
+                try { historyL3 = JSON.parse(historyL3); } catch (err) { historyL3 = []; }
               }
               if (!Array.isArray(historyL3)) historyL3 = [];
 
-              // Niveau 3 (1%) : payé uniquement si ce parrain n'a JAMAIS reçu de bonus pour ce filleul
               if (!hasLifetimeReferralBonusForUser(historyL3, userEmail)) {
                 const commissionL3 = Number((depositAmount * 0.01).toFixed(2));
                 const currentGainsL3 = Number(level3Sponsor.daily_gains) || 0;
@@ -1065,7 +950,6 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
       }
     }
 
-    // 2. Verrouiller définitivement le compte du filleul pour qu'aucun futur dépôt ne déclenche de bonus
     if (typeof currentUser !== "undefined" && currentUser) {
       currentUser.firstDepositBonusPaid = true;
       if (typeof saveUserData === "function") {
@@ -1076,7 +960,7 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
     console.log("Erreur distribution commissions :", err);
   }
 }
-                        
+
 // --- SOUMISSION DE DÉPÔT SÉCURISÉE (1 RECHARGE/JOUR & CRÉDIT UNIQUE) ---
 async function submitDeposit() {
   if (isSubmittingDeposit || hasPendingDepositInHistory()) {
@@ -1084,8 +968,7 @@ async function submitDeposit() {
     alert("Votre recharge est en cours de traitement. Veuillez patienter avant de soumettre une nouvelle demande.");
     return;
   }
-
-  if (typeof hasDepositToday === "function" && hasDepositToday(historyRecords)) {
+ if (typeof hasDepositToday === "function" && hasDepositToday(historyRecords)) {
     alert("Vous avez déjà effectué un rechargement aujourd'hui. Vous pourrez recharger à nouveau demain.");
     return;
   }
@@ -1394,7 +1277,6 @@ function setupScheduleHighlight() {
     }
   }
 }
-
 // --- AFFICHAGE UNIFIÉ DE L'HISTORIQUE ---
 async function renderHistory() {
   const homeTbody = document.getElementById('homeHistoryTable');
@@ -1411,7 +1293,7 @@ async function renderHistory() {
       if (data && data.history_records) {
         let recs = data.history_records;
         if (typeof recs === 'string') {
-          try { recs = JSON.parse(recs); } catch (e) {}
+          try { recs = JSON.parse(recs); } catch (err) {}
         }
         if (Array.isArray(recs) && recs.length > 0) {
           historyRecords = recs;
@@ -1449,66 +1331,6 @@ async function renderHistory() {
     });
   });
 }
-// --- HISTORIQUE SÉPARÉ : RETRAITS (AVEC MASQUAGE) & SIGNAUX VALIDÉS ---
-let hideWithdrawalsDetails = true;
-
-function formatPrivacyText(value, fallback = "••••••") {
-  if (!value) return hideWithdrawalsDetails ? fallback : "-";
-  const str = String(value);
-  if (!hideWithdrawalsDetails) return str;
-  if (str.length <= 8) return "••••••";
-  return str.slice(0, 4) + "••••" + str.slice(-4);
-}
-
-function getRecordDateText(rec) {
-  return rec.date || rec.created_at || rec.day || "Date non précisée";
-}
-
-function isWithdrawalRecord(rec) {
-  const t = String(rec.type || "").toLowerCase();
-  return t.includes("retrait") || t.includes("withdraw");
-}
-
-function isValidatedSignalRecord(rec) {
-  const t = String(rec.type || "").toLowerCase();
-  const s = String(rec.status || "").toLowerCase();
-  const isSignalType =
-    t.includes("signal") ||
-    t.includes("gain") ||
-    t.includes("trade") ||
-    t.includes("trading") ||
-    t.includes("minage") ||
-    t.includes("position");
-  const isValidated =
-    (typeof isApprovedStatus === "function" && isApprovedStatus(rec.status)) ||
-    rec.statusClass === "text-green" ||
-    s.includes("valid") ||
-    s.includes("approuv") ||
-    s.includes("execut") ||
-    s.includes("exécut") ||
-    s.includes("termin");
-  return isSignalType && isValidated;
-}
-
-function updateWithdrawalsPrivacyButton() {
-  const btn = document.getElementById("toggleWithdrawalsPrivacyBtn");
-  if (!btn) return;
-  if (hideWithdrawalsDetails) {
-    btn.innerHTML = '<i class="fa-solid fa-eye"></i> Afficher';
-  } else {
-    btn.innerHTML = '<i class="fa-solid fa-eye-slash"></i> Masquer';
-  }
-}
-
-function toggleWithdrawalsPrivacy() {
-  hideWithdrawalsDetails = !hideWithdrawalsDetails;
-  updateWithdrawalsPrivacyButton();
-  renderWithdrawalsHistory();
-}
-
-function renderWithdrawalsHistory() {
-  const tbody = document.getElementById("withdrawalsHistoryTable");
-  if (!tbody) return;
 
 // --- HISTORIQUE SÉPARÉ : RETRAITS (AVEC MASQUAGE) & SIGNAUX VALIDÉS ---
 let hideWithdrawalsDetails = true;
@@ -1523,11 +1345,6 @@ function formatPrivacyText(value, fallback = "••••••") {
 
 function getRecordDateText(rec) {
   return rec.date || rec.created_at || rec.day || "Date non précisée";
-}
-
-function isWithdrawalRecord(rec) {
-  const t = String(rec.type || "").toLowerCase();
-  return t.includes("retrait") || t.includes("withdraw");
 }
 
 function isValidatedSignalRecord(rec) {
@@ -1656,7 +1473,6 @@ function openSignalsHistoryModal() {
   }
 }
 
-                      
 function copyInviteCodeOnly() {
   const input = document.getElementById('inviteCodeOnlyDisplay');
   if (input && input.value) {
@@ -1671,4 +1487,4 @@ function copyInviteCode() {
     navigator.clipboard.writeText(input.value).catch(() => {});
     alert("Lien d'invitation copié !");
   }
-}
+    }  
