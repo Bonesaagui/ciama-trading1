@@ -156,7 +156,26 @@
             <span style="font-size: 11px; color: #94a3b8;">Gains journaliers par date</span>
           </button>
         </div>
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px;">
+  <div onclick="openDepositsHistoryModal()" style="background: #131c31; border: 1px solid #1e293b; border-radius: 12px; padding: 12px; cursor: pointer;">
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+      <span style="color: #38bdf8; font-size: 16px;"><i class="fa-solid fa-wallet"></i></span>
+      <span style="color: #94a3b8; font-size: 12px;">&gt;</span>
+    </div>
+    <div style="font-weight: bold; font-size: 13px; color: #f8fafc; margin-top: 8px;">Dépôts</div>
+    <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">Recharges &amp; statuts</div>
+  </div>
 
+  <div onclick="openBonusHistoryModal()" style="background: #131c31; border: 1px solid #1e293b; border-radius: 12px; padding: 12px; cursor: pointer;">
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+      <span style="color: #eab308; font-size: 16px;"><i class="fa-solid fa-gift"></i></span>
+      <span style="color: #94a3b8; font-size: 12px;">&gt;</span>
+    </div>
+    <div style="font-weight: bold; font-size: 13px; color: #f8fafc; margin-top: 8px;">Bonus</div>
+    <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">Primes &amp; parrainages</div>
+  </div>
+</div>
+        
           
         <!-- SECTION HISTORIQUE RÉCENT -->
         <div style="margin-top: 20px;">
@@ -391,7 +410,48 @@
         </div>
       </div>
     </div>
+<div id="depositsHistoryModal" class="modal-overlay hidden">
+  <div class="modal-card card">
+    <div class="flex-between" style="margin-bottom: 12px;">
+      <h3>Historique des dépôts</h3>
+      <button onclick="closeModal('depositsHistoryModal')" style="background: none; border: none; color: #94a3b8; font-size: 18px; cursor: pointer;">&times;</button>
+    </div>
+    <div class="table-container">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Montant</th>
+            <th>Statut</th>
+          </tr>
+        </thead>
+        <tbody id="depositsHistoryTable"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
 
+<div id="bonusHistoryModal" class="modal-overlay hidden">
+  <div class="modal-card card">
+    <div class="flex-between" style="margin-bottom: 12px;">
+      <h3>Historique des bonus</h3>
+      <button onclick="closeModal('bonusHistoryModal')" style="background: none; border: none; color: #94a3b8; font-size: 18px; cursor: pointer;">&times;</button>
+    </div>
+    <div class="table-container">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Type</th>
+            <th>Gain</th>
+          </tr>
+        </thead>
+        <tbody id="bonusHistoryTable"></tbody>
+      </table>
+    </div>
+  </div>
+  </div>
+        
     <!-- MODAL RECHARGER (USDT BEP20 / ERC20 UNIQUEMENT) -->
     <div id="depositModal" class="modal-overlay hidden">
       <div class="modal-card card" style="max-height: 90vh; overflow-y: auto;">
