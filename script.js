@@ -1544,29 +1544,6 @@ function renderWithdrawalsHistory() {
   const tbody = document.getElementById("withdrawalsHistoryTable");
   if (!tbody) return;
 
-  updateWithdrawalsPrivacyButton();
-  tbody.innerHTML = "";
-
-  const withdrawals = Array.isArray(historyRecords)
-    ? historyRecords.filter(isWithdrawalRecord)
-    : [];
-
-  if (withdrawals.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding: 15px; color:#64748b;">Aucun retrait demandé</td></tr>`;
-    return;
-  }
-
-  withdrawals.forEach((rec) => {
-    const isApproved =
-      (typeof isApprovedStatus === "function" && isApprovedStatus(rec.status)) ||
-      rec.statusClass === "text-green";
-    const statusColor = isApproved ? "#22c55e" : "#eab308";
-    const dateLabel = getRecordDateText(rec);
-    const addrSource = rec.address || rec.withdrawAddress || rec.wallet || lockedWithdrawAddress || "";
-    const addrText = addrSource ? `<div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">Adresse : ${formatPrivacyText(addrSource)}</div>` : "";
-    const amountText = hideWithdrawalsDetails ? formatPrivacyText(rec.amount, "$•••") : (rec.amount || "$0.00");
-
-    const tr = document.createElement("tr");
 // --- HISTORIQUE SÉPARÉ : RETRAITS (AVEC MASQUAGE) & SIGNAUX VALIDÉS ---
 let hideWithdrawalsDetails = true;
 
