@@ -1567,6 +1567,90 @@ function renderWithdrawalsHistory() {
     const amountText = hideWithdrawalsDetails ? formatPrivacyText(rec.amount, "$•••") : (rec.amount || "$0.00");
 
     const tr = document.createElement("tr");
+// --- HISTORIQUE SÉPARÉ : RETRAITS (AVEC MASQUAGE) & SIGNAUX VALIDÉS ---
+let hideWithdrawalsDetails = true;
+
+function formatPrivacyText(value, fallback = "••••••") {
+  if (!value) return hideWithdrawalsDetails ? fallback : "-";
+  const str = String(value);
+  if (!hideWithdrawalsDetails) return str;
+  if (str.length <= 8) return "••••••";
+  return str.slice(0, 4) + "••••" + str.slice(-4);
+}
+
+function getRecordDateText(rec) {
+  return rec.date || rec.created_at || rec.day || "Date non précisée";
+}
+
+function isWithdrawalRecord(rec) {
+  const t = String(rec.type || "").toLowerCase();
+  return t.includes("retrait") || t.includes("withdraw");
+}
+
+function isValidatedSignalRecord(rec) {
+  const t = String(rec.type || "").toLowerCase();
+  const s = String(rec.status || "").toLowerCase();
+  const isSignalType =
+    t.includes("signal") ||
+    t.includes("gain") ||
+    t.includes("trade") ||
+    t.includes("trading") ||
+    t.includes("minage") ||
+    t.includes("position");
+  const isValidated =
+    (typeof isApprovedStatus === "function" && isApprovedStatus(rec.status)) ||
+    rec.statusClass === "text-green" ||
+    s.includes("valid") ||
+    s.includes("approuv") ||
+    s.includes("execut") ||
+    s.includes("exécut") ||
+    s.includes("termin");
+  return isSignalType && isValidated;
+}
+
+function updateWithdrawalsPrivacyButton() {
+  const btn = document.getElementById("toggleWithdrawalsPrivacyBtn");
+  if (!btn) return;
+  if (hideWithdrawalsDetails) {
+    btn.innerHTML = '<i class="fa-solid fa-eye"></i> Afficher';
+  } else {
+    btn.innerHTML = '<i class="fa-solid fa-eye-slash"></i> Masquer';
+  }
+}
+
+function toggleWithdrawalsPrivacy() {
+  hideWithdrawalsDetails = !hideWithdrawalsDetails;
+  updateWithdrawalsPrivacyButton();
+  renderWithdrawalsHistory();
+}
+
+function renderWithdrawalsHistory() {
+  const tbody = document.getElementById("withdrawalsHistoryTable");
+  if (!tbody) return;
+
+  updateWithdrawalsPrivacyButton();
+  tbody.innerHTML = "";
+
+  const withdrawals = Array.isArray(historyRecords)
+    ? historyRecords.filter(isWithdrawalRecord)
+    : [];
+
+  if (withdrawals.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding: 15px; color:#64748b;">Aucun retrait demandé</td></tr>`;
+    return;
+  }
+
+  withdrawals.forEach((rec) => {
+    const isApproved =
+      (typeof isApprovedStatus === "function" && isApprovedStatus(rec.status)) ||
+      rec.statusClass === "text-green";
+    const statusColor = isApproved ? "#22c55e" : "#eab308";
+    const dateLabel = getRecordDateText(rec);
+    const addrSource = rec.address || rec.withdrawAddress || rec.wallet || lockedWithdrawAddress || "";
+    const addrText = addrSource ? `<div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">Adresse : ${formatPrivacyText(addrSource)}</div>` : "";
+    const amountText = hideWithdrawalsDetails ? formatPrivacyText(rec.amount, "$•••") : (rec.amount || "$0.00");
+
+    const tr = document.createElement("tr");
     tr.innerHTML = `
       <td style="padding: 10px 5px; font-size: 12px; color: #cbd5e1;">
         <div><b>${dateLabel}</b></div>
@@ -1628,6 +1712,7 @@ function openSignalsHistoryModal() {
     if (modal) modal.classList.remove("hidden");
   }
 }
+
                       
 function copyInviteCodeOnly() {
   const input = document.getElementById('inviteCodeOnlyDisplay');
