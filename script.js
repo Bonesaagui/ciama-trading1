@@ -1100,9 +1100,34 @@ async function submitDeposit() {
     refreshDepositLockState();
   }
 }
+// --- RESTRICTION HORAIRE DES RETRAITS : LUN-VEN 10h00 -> 14h30 ---
+function getWithdrawalScheduleStatus(now = new Date()) {
+  const day = now.getDay(); // 0 = Dimanche, 1 = Lundi, ..., 5 = Vendredi, 6 = Samedi
+  const minutes = now.getHours() * 60 + now.getMinutes();
+
+  const startMinutes = 10 * 60;          // 10h00
+  const endMinutes = 14 * 60 + 30;       // 14h30
+
+  const isWeekday = day >= 1 && day <= 5;
+  const isInWindow = minutes >= startMinutes && minutes <= endMinutes;
+
+  return {
+    allowed: isWeekday && isInWindow,
+    message: "Retraits fermés : hors délai (ouvert du lundi au vendredi de 10h00 à 14h30)."
+  };
+}
 
 // --- SOUMISSION DE RETRAIT (USDT UNIQUEMENT) ---
-async function submitWithdrawal() {
+async function submitWithdrawal() {  const schedule = getWithdrawalScheduleStatus();
+  if (!schedule.allowed) {
+    if (typeof showToast === "function") {
+      showToast(schedule.message, "error");
+    } else {
+      alert(schedule.message);
+    }
+    return;
+  }
+                                     
   const amountInput = document.getElementById('withdrawAmount');
   const addressInput = document.getElementById('withdrawAddress');
   const amount = parseFloat(amountInput ? amountInput.value : "0");
