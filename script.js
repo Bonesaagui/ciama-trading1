@@ -36,6 +36,7 @@ let currentUser = null;
 let investedBalance = 0;
 let dailyGains = 0;
 let lockedWithdrawAddress = "";
+let withdrawAddressCleared = false;
 let hasTradedToday = false;
 let lastTradeDate = "";
 let historyRecords = [];
@@ -161,6 +162,7 @@ async function handleRegister(e) {
     investedBalance: 0,
     dailyGains: 0,
     lockedWithdrawAddress: "",
+    withdrawAddressCleared: false,
     hasTradedToday: false,
     lastTradeDate: "",
     historyRecords: [],
@@ -257,12 +259,15 @@ async function handleLogin(e) {
           try { localParsed = JSON.parse(localSaved); } catch (err) {}
         }
 
+        const dbAddress = data.withdraw_address ? String(data.withdraw_address).trim() : "";
+
         currentUser = {
           email: data.email || email,
           password: data.password || pass,
           investedBalance: Number(data.balance) || 0,
           dailyGains: Number(data.daily_gains) || 0,
-          lockedWithdrawAddress: data.withdraw_address || (localParsed && localParsed.lockedWithdrawAddress) || "",
+          lockedWithdrawAddress: dbAddress,
+          withdrawAddressCleared: !dbAddress,
           hasTradedToday: Boolean(localParsed && localParsed.hasTradedToday),
           lastTradeDate: (localParsed && localParsed.lastTradeDate) || "",
           historyRecords: Array.isArray(historyArr) ? historyArr : [],
@@ -323,7 +328,8 @@ function updateTotalWithdrawalsDisplay() {
 function loadUserDataFromMemory(data) {
   investedBalance = Number(data.investedBalance) || 0;
   dailyGains = Number(data.dailyGains) || 0;
-  lockedWithdrawAddress = data.lockedWithdrawAddress || "";
+  lockedWithdrawAddress = data.lockedWithdrawAddress ? String(data.lockedWithdrawAddress).trim() : "";
+  withdrawAddressCleared = Boolean(data.withdrawAddressCleared) || !lockedWithdrawAddress;
   lastTradeDate = data.lastTradeDate || "";
 
   const todayStr = getTodayDateString();
@@ -348,6 +354,7 @@ async function saveUserData() {
     investedBalance,
     dailyGains,
     lockedWithdrawAddress,
+    withdrawAddressCleared,
     hasTradedToday,
     lastTradeDate,
     historyRecords,
@@ -362,16 +369,22 @@ async function saveUserData() {
 
   if (supabaseClient) {
     try {
-      await supabaseClient.from('users').upsert({
+      const payload = {
         email: currentUser.email,
         password: currentUser.password,
         balance: investedBalance,
         daily_gains: dailyGains,
-        withdraw_address: lockedWithdrawAddress,
         invite_code: currentUser.inviteCode,
         referred_by: currentUser.referredBy,
         history_records: historyRecords
-      }, { onConflict: 'email' });
+      };
+
+      // N'écrase jamais withdraw_address avec une chaîne vide si la base a été remise à NULL
+      if (lockedWithdrawAddress && !withdrawAddressCleared) {
+        payload.withdraw_address = lockedWithdrawAddress;
+      }
+
+      await supabaseClient.from('users').upsert(payload, { onConflict: 'email' });
     } catch (err) {
       console.log("Erreur sauvegarde cloud :", err);
     }
@@ -401,6 +414,8 @@ function switchAuthTab(tab) {
 
 function logout() {
   currentUser = null;
+  lockedWithdrawAddress = "";
+  withdrawAddressCleared = false;
   document.getElementById('authSection').classList.remove('hidden');
   document.getElementById('appDashboard').classList.add('hidden');
 }
@@ -424,7 +439,8 @@ async function initDashboard() {
       if (data) {
         investedBalance = Number(data.balance) || 0;
         dailyGains = Number(data.daily_gains) || 0;
-        if (data.withdraw_address) lockedWithdrawAddress = data.withdraw_address;
+        lockedWithdrawAddress = data.withdraw_address ? String(data.withdraw_address).trim() : "";
+        withdrawAddressCleared = !lockedWithdrawAddress;
         if (data.history_records) {
           let recs = data.history_records;
           if (typeof recs === 'string') {
@@ -960,7 +976,6 @@ async function distributeReferralCommissions(depositAmount, userEmail, sponsorCo
     console.log("Erreur distribution commissions :", err);
   }
 }
-
 // --- SOUMISSION DE DÉPÔT SÉCURISÉE (1 RECHARGE/JOUR & CRÉDIT UNIQUE) ---
 async function submitDeposit() {
   if (isSubmittingDeposit || hasPendingDepositInHistory()) {
@@ -968,7 +983,7 @@ async function submitDeposit() {
     alert("Votre recharge est en cours de traitement. Veuillez patienter avant de soumettre une nouvelle demande.");
     return;
   }
- if (typeof hasDepositToday === "function" && hasDepositToday(historyRecords)) {
+  if (typeof hasDepositToday === "function" && hasDepositToday(historyRecords)) {
     alert("Vous avez déjà effectué un rechargement aujourd'hui. Vous pourrez recharger à nouveau demain.");
     return;
   }
@@ -1100,6 +1115,7 @@ async function submitDeposit() {
     refreshDepositLockState();
   }
 }
+
 // --- RESTRICTION HORAIRE DES RETRAITS : LUN-VEN 10h00 -> 14h30 ---
 function getWithdrawalScheduleStatus(now = new Date()) {
   const day = now.getDay(); // 0 = Dimanche, 1 = Lundi, ..., 5 = Vendredi, 6 = Samedi
@@ -1118,7 +1134,8 @@ function getWithdrawalScheduleStatus(now = new Date()) {
 }
 
 // --- SOUMISSION DE RETRAIT (USDT UNIQUEMENT) ---
-async function submitWithdrawal() {  const schedule = getWithdrawalScheduleStatus();
+async function submitWithdrawal() {
+  const schedule = getWithdrawalScheduleStatus();
   if (!schedule.allowed) {
     if (typeof showToast === "function") {
       showToast(schedule.message, "error");
@@ -1127,29 +1144,34 @@ async function submitWithdrawal() {  const schedule = getWithdrawalScheduleStatu
     }
     return;
   }
-                                     
+
   const amountInput = document.getElementById('withdrawAmount');
   const addressInput = document.getElementById('withdrawAddress');
   const amount = parseFloat(amountInput ? amountInput.value : "0");
 
-  if (!addressInput.value && !lockedWithdrawAddress) {
+  const candidateAddress = (lockedWithdrawAddress || (addressInput ? addressInput.value : "") || "").trim();
+  if (!candidateAddress) {
     alert("Veuillez renseigner votre adresse USDT !");
     return;
   }
-
-  if (!lockedWithdrawAddress) {
-    lockedWithdrawAddress = addressInput.value.trim();
-    addressInput.disabled = true;
-    addressInput.style.opacity = "0.6";
-  }
-
-  const destinationInfo = `USDT: ${lockedWithdrawAddress}`;
-  const typeLabel = "Retrait USDT";
 
   if (!amount || amount <= 0 || amount > dailyGains) {
     alert("Solde insuffisant dans vos gains journaliers ! (Le capital investi est gelé).");
     return;
   }
+
+  if (!lockedWithdrawAddress) {
+    lockedWithdrawAddress = candidateAddress;
+    withdrawAddressCleared = false;
+    if (addressInput) {
+      addressInput.value = lockedWithdrawAddress;
+      addressInput.disabled = true;
+      addressInput.style.opacity = "0.6";
+    }
+  }
+
+  const destinationInfo = `USDT: ${lockedWithdrawAddress}`;
+  const typeLabel = "Retrait USDT";
 
   dailyGains = Number((dailyGains - amount).toFixed(2));
   if (amountInput) amountInput.value = "";
@@ -1302,6 +1324,7 @@ function setupScheduleHighlight() {
     }
   }
 }
+
 // --- AFFICHAGE UNIFIÉ DE L'HISTORIQUE ---
 async function renderHistory() {
   const homeTbody = document.getElementById('homeHistoryTable');
@@ -1600,4 +1623,4 @@ function copyInviteCode() {
     navigator.clipboard.writeText(input.value).catch(() => {});
     alert("Lien d'invitation copié !");
   }
-    }  
+}
