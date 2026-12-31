@@ -638,23 +638,68 @@ async function renderTeam() {
     return;
   }
 
+  const rootCode = String(currentUser.inviteCode).trim().toUpperCase();
   let teamList = [];
+
+  const formatDate = (createdAt) => {
+    if (!createdAt) return "Récemment";
+    const d = new Date(createdAt);
+    return Number.isNaN(d.getTime()) ? "Récemment" : d.toLocaleDateString('fr-FR');
+  };
 
   if (supabaseClient) {
     try {
-      const { data } = await supabaseClient
+      // Niveau 1
+      const { data: l1Data, error: l1Err } = await supabaseClient
         .from('users')
-        .select('email, created_at, referred_by')
-        .eq('referred_by', currentUser.inviteCode);
+        .select('email, invite_code, created_at, referred_by')
+        .eq('referred_by', rootCode);
 
-      if (data && data.length > 0) {
-        teamList = data.map(user => {
-          let dateStr = "Récemment";
-          if (user.created_at) {
-            const d = new Date(user.created_at);
-            dateStr = d.toLocaleDateString('fr-FR');
-          }
-          return { email: user.email, level: "Niveau 1", date: dateStr };
+      if (l1Err) throw l1Err;
+
+      const l1Users = l1Data || [];
+      const l1Codes = l1Users.map(u => String(u.invite_code || '').trim().toUpperCase()).filter(Boolean);
+
+      l1Users.forEach(u => {
+        teamList.push({
+          email: u.email,
+          level: "Niveau 1",
+          date: formatDate(u.created_at)
+        });
+      });
+
+      // Niveau 2
+      let l2Users = [];
+      if (l1Codes.length > 0) {
+        const { data: l2Data } = await supabaseClient
+          .from('users')
+          .select('email, invite_code, created_at, referred_by')
+          .in('referred_by', l1Codes);
+
+        l2Users = l2Data || [];
+        l2Users.forEach(u => {
+          teamList.push({
+            email: u.email,
+            level: "Niveau 2",
+            date: formatDate(u.created_at)
+          });
+        });
+      }
+
+      // Niveau 3
+      const l2Codes = l2Users.map(u => String(u.invite_code || '').trim().toUpperCase()).filter(Boolean);
+      if (l2Codes.length > 0) {
+        const { data: l3Data } = await supabaseClient
+          .from('users')
+          .select('email, invite_code, created_at, referred_by')
+          .in('referred_by', l2Codes);
+
+        (l3Data || []).forEach(u => {
+          teamList.push({
+            email: u.email,
+            level: "Niveau 3",
+            date: formatDate(u.created_at)
+          });
         });
       }
     } catch (err) {
@@ -662,7 +707,8 @@ async function renderTeam() {
     }
   }
 
-  if (teamList.length === 0 && currentUser.teamMembers) {
+  // Fallback local uniquement si le Cloud n'a rien renvoyé
+  if (teamList.length === 0 && Array.isArray(currentUser.teamMembers)) {
     teamList = currentUser.teamMembers;
   }
 
@@ -682,14 +728,16 @@ async function renderTeam() {
 
   teamList.forEach(m => {
     const tr = document.createElement('tr');
+    const levelClass = m.level === 'Niveau 1' ? 'text-green' : 'text-gold';
     tr.innerHTML = `
       <td><b>${m.email}</b></td>
-      <td><span class="${m.level === 'Niveau 1' ? 'text-green' : 'text-gold'}" style="font-weight:bold;">${m.level}</span></td>
+      <td><span class="${levelClass}" style="font-weight:bold;">${m.level}</span></td>
       <td style="font-size: 11px; color: #cbd5e1;">${m.date}</td>
     `;
     tbody.appendChild(tr);
   });
 }
+
 
 function switchNavTab(tabName) {
   closeAllModals();
